@@ -218,3 +218,32 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Competition data (rules prohibit redistributing it)
+data/
+*.csv
+*.pkl
+
+# Secrets and credentials
+kaggle.json
+.env
+*.key
+
+# Python environment and caches
+.venv/
+__pycache__/
+*.pyc
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Model weights and large artifacts
+*.pt
+*.pth
+*.safetensors
+*.gguf
+*.bin
+outputs/
+
+# macOS
+.DS_Store
