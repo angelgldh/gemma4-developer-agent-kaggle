@@ -1,0 +1,84 @@
+# Submissions tracker
+
+One entry per version of `submission/`. Each version is a git tag (`v1`, `v2`, …), so any submission can be restored with `git checkout <tag> -- submission/`.
+
+## Workflow per version
+
+1. Edit `submission/`.
+2. Validate and build the zip: `python src/utils/package.py`.
+3. `git status` (no `data/`, no zip, no secrets), commit, `git tag vN`.
+4. Upload: `kaggle datasets version -p submission/ -m "vN <short hash>"`.
+5. Optional GPU test run on the debug set; record results below.
+6. Submit via the CPU submit notebook; record the public score below.
+
+Debug set (8 tasks): `requests_7505 requests_7433 fastapi_13207 fastapi_14186 rich_3905 httpx_3672 fastapi_14297 rich_3675`
+
+Reading scores: the public leaderboard has ~60 tasks and is noisy (identical submissions measured 0.06–0.12). A difference of 1–2 tasks is not a real difference.
+
+## Summary
+
+| Tag | Date | Commit | Model | Change in one line | Debug set | Public LB | Status |
+|---|---|---|---|---|---|---|---|
+| v1 | 2026-11-10 | _pending_ | 31B | First baseline: single grep-first agent, thinking on | – | – | drafted |
+
+---
+
+## v1: grep-first single-agent baseline
+
+**Date drafted:** 2026-11-10
+**Goal:** get a first valid, scored submission with a sensible config built from our EDA and the community's measurements. This is the reference point every later version is compared against, not an attempt at a top score.
+
+### Configuration
+
+| File | Setting | Value | Why |
+|---|---|---|---|
+| `agent.yaml` | model | `gemma-4-31b-it-qat-w4a16-ct` | Best-measured model; small-model bonus later |
+| | adapter | none | Sample adapters are no-ops (all `lora_B` zero) |
+| | agents | single `LlmAgent`, no sub-agents | Analyzer sub-agent showed no gain in a community 129-task study (51 vs 50) |
+| | tools | `run_command`, `read_file`, `edit_file`, `write_file`, `get_status`, `submit_patch` | Graph tools dropped: weak signal, no async code, and `search_similar_code` can overflow context and lose the patch |
+| `configs/sampling.yaml` | thinking | `thinking_budget: 4096`, `include_thoughts: true` | Biggest measured effect: ~23 vs ~50 of 129 solved (thinking off vs on) |
+| | `max_output_tokens` | 8192 | prompt + max output over 32,768 is rejected by vLLM and kills the task |
+| | sampling | temperature 1.0, top_p 0.95, top_k 64 | Gemma defaults; tied for best in the community study |
+| `eval_config.yaml` | `max_time_minutes` | 7 | 5–9 min measured flat; 7–8 min runs finished within 12 h |
+| | `max_tool_calls` | 28 | Runs still exploring after many calls rarely succeed |
+| | `max_turns` | 80 | Safety cap; calls/time should bind first |
+| | `timeout_seconds` | 240 | Also the scoring pytest timeout; too low fails correct patches |
+| `prompts/system.md` | ~800 tokens | see below | |
+
+### System prompt, in short
+
+- **Reading the task:** treat it as a spec of a change that already exists (tasks are merged PRs); ignore template noise and links; use names exactly (hidden tests reuse them); apply given code snippets; for title-only tasks make the smallest natural change.
+- **Workflow with call pacing:** locate (calls 1–6) with `git grep` / `git log -S` / ranged `read_file` → edit by call 12 → verify by running the related existing test file with output to `/tmp` and `tail` → `submit_patch` by call 20.
+- **Rules:** never touch tests or runner config; scratch files only in `/tmp` via `run_command`; no full test suite, no pip; change approach after two identical failures; `get_status` is free; always submit a source edit.
+- **Task repeated at the end** via `{problem_description}` so it survives context compaction. (No other `{…}` allowed in the prompt: ADK treats them as state variables.)
+
+### Hypotheses this version tests
+
+1. A plain grep-first agent with thinking on scores in the range of the best public notebooks (~0.18–0.24 public LB).
+2. Reading guidance (spec framing, literal names) helps on PR-style statements.
+3. Call pacing keeps most tasks well under 7 minutes, so the full run fits in 12 hours.
+
+### What to look at in the GPU test run
+
+- Does every task end with `submit_patch` and a non-empty patch?
+- Tool calls and minutes used per task: are many tasks hitting the 28-call or 7-minute cap? If many hit 7 minutes, lower to 6 (12 h risk).
+- Does the agent follow the `> /tmp/out.txt; tail` pattern, or does it lose pytest output?
+- Does the `find … | grep` test-file search work in the sandbox?
+- Does `include_thoughts: true` fill the context quickly (look for compaction events in traces)?
+- Which failures are agent mistakes vs unguessable tasks?
+
+### Known risks
+
+- 7 min × ~120 tasks = 14 h if every task used its full time; relies on most tasks ending early.
+- Call-pacing numbers (6 / 12 / 20) come from a public recipe, not measured with this exact prompt.
+
+### Results
+
+| Run | Date | Tasks | Resolved | Avg min/task | Avg calls/task | Notes |
+|---|---|---|---|---|---|---|
+| GPU test (debug set) | – | 8 | – | – | – | |
+| Public LB | – | ~60 | – | – | – | |
+
+### Learnings / next steps
+
+_To fill in after results._

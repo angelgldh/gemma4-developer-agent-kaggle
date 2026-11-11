@@ -18,9 +18,10 @@ gemma4-developer-agent-kaggle/
 │   ├── skills/               #   Optional ADK skills, one folder per skill with a SKILL.md
 │   └── adapters/             #   Optional LoRA adapters (weights gitignored, trained on Kaggle)
 ├── src/                      # Tooling, never shipped in the submission
+│   ├── utils/package.py      #   Validate submission/ and build submission.zip
 │   └── training/             #   LoRA fine-tuning code
 ├── notebooks/                # Local exploration and Kaggle eval/training notebooks
-├── experiments/              # Log of config versions and their scores
+├── experiments/              # submissions_tracker.md: one entry per submission version (tag, config, results)
 └── data/                     # Competition data (gitignored, never commit)
 ```
 
@@ -98,8 +99,11 @@ Size with the sample submission: ~1k tokens system + ~1.8k first message, out of
 ## Packaging
 
 ```bash
-cd submission && zip -r ../submission.zip . && cd ..
+python src/utils/package.py              # validate + build ./submission.zip
+python src/utils/package.py --check-only # validate only
 ```
+
+The script checks the documented harness rules (one root config, allowed file types, no symlinks, size, `!include` paths, one allowed model, known tools, adapters present, generation limits, `eval_config.yaml` keys) plus our own gotchas (stray `{...}` placeholders in prompts, `timeout_seconds` < 240, time cap x 120 tasks > 12 h, `search_similar_code` risk). It skips hidden files like `.DS_Store` and zips files only, with `agent.yaml` at the root.
 
 Limits: under 3 GiB unpacked (including adapters), one base model for all agents, no symlinks or `..` paths.
 
