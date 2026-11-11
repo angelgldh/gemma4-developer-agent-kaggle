@@ -1,1 +1,116 @@
 # gemma4-developer-agent-kaggle
+
+My entry for the [Gemma 4 Developer Agent Competition](https://www.kaggle.com/competitions/gemma-4-developer-agent) on Kaggle.
+
+The goal is to build an autonomous coding agent on a Gemma 4 model that fixes real bugs in Python repositories (SWE-bench style). The submission is a declarative Google ADK agent config (`agent.yaml` plus prompts, sub-agents, skills and optional LoRA adapters), not a CSV of predictions. Score = percentage of hidden tasks whose validation tests pass after applying the agent's patch.
+
+## Repository structure
+
+```
+gemma4-developer-agent-kaggle/
+├── .claude/                  # Project notes and instructions for Claude Code
+├── submission/               # Exactly the contents of submission.zip, nothing else
+│   ├── agent.yaml            #   Root agent config (required)
+│   ├── eval_config.yaml      #   Per-task budgets: time, tool calls, turns, command timeout
+│   ├── configs/              #   Generation settings (e.g. sampling.yaml), loaded via !include
+│   ├── prompts/              #   System prompts (.md) for the main agent and sub-agents
+│   ├── sub_agents/           #   Sub-agent YAML configs (e.g. a read-only code analyzer)
+│   ├── skills/               #   Optional ADK skills, one folder per skill with a SKILL.md
+│   └── adapters/             #   Optional LoRA adapters (weights gitignored, trained on Kaggle)
+├── src/                      # Tooling, never shipped in the submission
+│   └── training/             #   LoRA fine-tuning code
+├── notebooks/                # Local exploration and Kaggle eval/training notebooks
+├── experiments/              # Log of config versions and their scores
+└── data/                     # Competition data (gitignored, never commit)
+```
+
+### Guiding rule
+
+- **`submission/`** holds only what the Gemma agent sees at scoring time. It mirrors the zip layout one-to-one, so packaging is just zipping this folder, and relative `!include` paths work the same locally and on Kaggle. Only allowed file types go here: `.yaml`, `.yml`, `.md`, `.txt`, `.py` (skill scripts), `.json`, `.safetensors`.
+- **Everything else** (analysis, evaluation, training, notes) lives outside `submission/` and is never shipped.
+
+## The data
+
+### `tasks.jsonl` (129 public dev tasks)
+
+| Field | Who sees it | What it is |
+|---|---|---|
+| `instance_id` | harness | Task ID: repo short name + PR number (e.g. `requests_7433`). Links to `snapshots/<instance_id>.tgz`. |
+| `repo` | agent | `owner/repo`; printed in the first prompt line. |
+| `base_commit` | harness | Repo state just before the fix. Selects the snapshot and the graph/embedding files (`<repo>_<commit>.json/.npz`). |
+| `problem_statement` | agent | The task: usually a PR title + description. Pasted into the first user message. |
+| `hints_text` | agent | Optional extra context. **Empty for all 129 public tasks.** |
+| `patch` | nobody (answer key) | Reference fix (unified diff). The agent's patch does not need to match it. Removed from the hidden set. |
+| `test_patch` | nobody (grader) | Hidden validation tests applied after the agent finishes. Kept private for the hidden set. |
+| `created_at` | nobody | Metadata; useful for spotting possible training-data contamination. |
+
+### Where a task comes from
+
+Every public task is **one real, merged GitHub pull request**, split into parts: `problem_statement` = the PR title + description written by the person who made the fix; `patch` = the PR's code changes; `test_patch` = the PR's test changes; `base_commit` = the commit before the PR; `instance_id` = repo + PR number. The original issue (the "please fix this" report) is not included, only linked, and the agent is offline.
+
+Consequences:
+- Unlike original SWE-bench (where the agent gets the user's issue), here the agent gets the **fixer's own summary**. About 60% of statements describe the change ("This PR adds…", "Fixes #…", PR templates); about 40% are just a title. Some practically contain the fix, some say almost nothing.
+- The agent should read the statement as a **spec of a change that already exists**: names of files, functions and flags in it are reliable pointers.
+- The hidden set is "curated from private repositories", probably with the same PR pipeline, but this is not confirmed, so prompts should also cope with issue-style text.
+
+Supporting files: `snapshots/` (one `.tgz` git repo per task), `graphs/` (call graphs, NetworkX JSON), `embeddings/` (256-d vector per function/class), `sample_submission/`, `HARNESS_README.md`.
+
+### How one task is scored
+
+1. **Setup**: the snapshot at `base_commit` is unpacked into `/workspace`.
+2. **Agent run**: the agent sees system prompt + tool declarations + a harness-built first message (repo, problem statement, budget, environment rules, graph-tool help, file tree), edits code and calls `submit_patch()`; the harness captures `git diff`.
+3. **Fresh copy**: the agent's patch is applied to a clean snapshot; edits to tests or runner config (`conftest.py`, `pytest.ini`, `pyproject.toml`, `tox.ini`, `setup.cfg`, …) are discarded.
+4. **Tests**: `test_patch` is applied and pytest runs. **Solved** only if pytest exits 0, at least one test passed, none failed or errored, and no required test was skipped.
+5. **Score** = solved tasks / total tasks.
+
+### What the model sees at the start of a task
+
+Three things, before it has looked at any code:
+
+1. **System instruction**: our `prompts/system.md` (fully ours; the main lever).
+2. **Tool declarations**: every tool listed in `agent.yaml` (we choose; each costs context).
+3. **First user message**, built by the harness:
+
+| # | Section | Source | Varies per task | Our influence | Notes |
+|---|---|---|---|---|---|
+| 1 | Header (`…task for repository X`) | `repo` | yes | none | Hidden repos are private, so no prior knowledge. |
+| 2 | Problem Statement | `problem_statement`, verbatim | yes | only how the system prompt says to read it | PR title + body incl. template noise (HTML comments, checklists) and unreachable links; the useful signal is often 2–3 lines. |
+| 3 | Hints | `hints_text` | — | none | Only if non-empty; never present in the public set. |
+| 4 | Task Budget (time, tool calls, turns) | our `eval_config.yaml` | no | **yes** | The model reads these numbers, so they shape how fast it works. Session ends at the first limit hit; edits made so far still get scored. |
+| 5 | Execution Environment Rules | harness limits | no | command timeout via `eval_config.yaml` `timeout_seconds` | Output cut at 5,000 chars; `read_file` 150 lines / 10k chars per call (jump to line ranges); offline, no pip. |
+| 6 | Instructions 0–5 | fixed harness text | no | lines about undeclared tools are dropped | Work in `/workspace`, follow conventions, verify with targeted tests, `submit_patch`, final text reply. No need to repeat in our prompt. |
+| 7 | Code Intelligence Tools | harness | no | only appears if graph tools are declared | Tools take symbol names, cost tool calls, miss constant-only modules. |
+| 8 | Workspace Layout | `find` on `/workspace`, depth 3, ≤ 200 entries | yes | none | Noisy (READMEs, images); `tests/`, `docs/` shown as names only, so test files must be found with `find`; big repos get truncated. |
+
+Size with the sample submission: ~1k tokens system + ~1.8k first message, out of a 32k context shared with everything that follows.
+
+### EDA findings (`notebooks/01_eda.ipynb`)
+
+- Skewed repos: fastapi 67, rich 48, requests 13, httpx 1. The hidden set uses other, private repos.
+- Problem statements are short (median ~420 chars, ~100 tokens; rich ~140). Some contain the fix almost verbatim; others are nearly unguessable from the statement alone.
+- Fixes are mostly small (median 1 file, 12 lines); 27 "hard" tasks form a long tail. 49 of 278 changed files are newly created.
+- Graphs cover 91–100% of the existing modules a fix touches; misses are constant-only modules and `docs_src`. `search_similar_code` takes a symbol name, not free text.
+- First prompt is ~2.8k tokens (system + first message) out of a 32k context; each `read_file` can add ~2.5k.
+- Budget: 12 h / ~120 hidden tasks ≈ 6 min per task.
+- Public scores are likely optimistic (older tasks may be in training data; some statements leak the fix). Use them to compare configs, not as a forecast.
+- Debug set for first runs: `requests_7505 requests_7433 fastapi_13207 fastapi_14186 rich_3905 httpx_3672 fastapi_14297 rich_3675`.
+
+## Packaging
+
+```bash
+cd submission && zip -r ../submission.zip . && cd ..
+```
+
+Limits: under 3 GiB unpacked (including adapters), one base model for all agents, no symlinks or `..` paths.
+
+## Key dates (11:59 PM UTC)
+
+- Nov 25, 2026: entry and team merger deadline
+- Dec 2, 2026: final submission deadline
+- 1 submission per day, 2 final submissions
+
+## References
+
+- `data/HARNESS_README.md`: official harness guide (agent schema, tools, budgets)
+- `data/sample_submission/`: official baseline submission
+- `.claude/competition-notes.md`: condensed competition notes

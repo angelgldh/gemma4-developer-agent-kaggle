@@ -3,6 +3,9 @@ __pycache__/
 *.py[codz]
 *$py.class
 
+# Claude documentation
+.claude/
+
 # C extensions
 *.so
 
@@ -247,3 +250,6 @@ outputs/
 
 # macOS
 .DS_Store
+
+# Built submission archive
+submission.zip
