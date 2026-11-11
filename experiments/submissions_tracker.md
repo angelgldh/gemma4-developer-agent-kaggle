@@ -7,7 +7,7 @@ One entry per version of `submission/`. Each version is a git tag (`v1`, `v2`, â
 1. Edit `submission/`.
 2. Validate and build the zip: `python src/utils/package.py`.
 3. `git status` (no `data/`, no zip, no secrets), commit, `git tag vN`.
-4. Upload: `kaggle datasets version -p submission/ -m "vN <short hash>"`.
+4. Upload to the private dataset `angelgldh/gemma4-coding-agent-dec2026`: `python src/utils/upload_dataset.py` (dry run), then `--yes`. It refuses uncommitted changes and uses "<tag> <commit>" as the version note.
 5. Optional GPU test run on the debug set; record results below.
 6. Submit via the CPU submit notebook; record the public score below.
 

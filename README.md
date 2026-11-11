@@ -21,6 +21,9 @@ gemma4-developer-agent-kaggle/
 │   ├── utils/package.py      #   Validate submission/ and build submission.zip
 │   └── training/             #   LoRA fine-tuning code
 ├── notebooks/                # Local exploration and Kaggle eval/training notebooks
+├── kaggle_notebooks/         # Notebooks that run ON Kaggle (pushed with `kaggle kernels push -p <folder>`)
+│   ├── debug_run/            #   GPU test: our dataset on the 8 debug tasks (never submitted)
+│   └── submit/               #   CPU: builds submission.zip from our dataset; this one is submitted
 ├── experiments/              # submissions_tracker.md: one entry per submission version (tag, config, results)
 └── data/                     # Competition data (gitignored, never commit)
 ```
