@@ -19,6 +19,8 @@ gemma4-developer-agent-kaggle/
 │   └── adapters/             #   Optional LoRA adapters (weights gitignored, trained on Kaggle)
 ├── src/                      # Tooling, never shipped in the submission
 │   ├── utils/package.py      #   Validate submission/ and build submission.zip
+│   ├── utils/analyze_run.py  #   Summarise / compare agent runs (Kaggle or local)
+│   ├── local_eval/           #   Offline Mac eval harness (Ollama + Docker sandbox)
 │   └── training/             #   LoRA fine-tuning code
 ├── notebooks/                # Local exploration and Kaggle eval/training notebooks
 ├── kaggle_notebooks/         # Notebooks that run ON Kaggle (pushed with `kaggle kernels push -p <folder>`)
@@ -110,6 +112,33 @@ python src/utils/package.py --check-only # validate only
 The script checks the documented harness rules (one root config, allowed file types, no symlinks, size, `!include` paths, one allowed model, known tools, adapters present, generation limits, `eval_config.yaml` keys) plus our own gotchas (stray `{...}` placeholders in prompts, `timeout_seconds` < 240, time cap x 120 tasks > 12 h, `search_similar_code` risk). It skips hidden files like `.DS_Store` and zips files only, with `agent.yaml` at the root.
 
 Limits: under 3 GiB unpacked (including adapters), one base model for all agents, no symlinks or `..` paths.
+
+## Local eval on the Mac (offline, isolated)
+
+Runs the agent end to end on an Apple-silicon Mac with the official harness: Gemma 4 E4B served by Ollama, every task in
+the scorer's Docker image (via Colima), fully offline. Design and status: `experiments/local_eval_harness.md`.
+
+```bash
+bash src/local_eval/setup.sh                                   # one-time: tools, harness venv, VM, image, model
+PY=data/local_eval/venv/bin/python
+$PY src/local_eval/calibrate.py --tasks all --name full        # grading only: reference must pass, no-op must fail
+$PY src/local_eval/run_local.py --bundle submission \
+    --model-alias gemma-4-e4b-it-qat-w4a16-ct --tasks experiments/task_sets/dev12.txt --run-name exp_A
+python src/utils/analyze_run.py data/local_eval/runs/exp_A     # summary + per-task timelines + leakage audit
+python src/utils/analyze_run.py --compare data/local_eval/runs/exp_A data/local_eval/runs/exp_B
+```
+
+| Piece | File |
+|---|---|
+| Runner (bundle → harness → results folder) | `src/local_eval/run_local.py` |
+| Calibration (reference vs no-op patch) | `src/local_eval/calibrate.py` |
+| Per-task offline wheel sets | `src/local_eval/wheelsets.py` |
+| Harness patches (cache key, plugin installs, offline network, keep containers) | `src/local_eval/sandbox_patches.py` |
+| Sandbox image (competition Dockerfile, pytest pinned) | `src/local_eval/docker/Dockerfile.sandbox` |
+| Analysis | `src/utils/analyze_run.py` |
+
+Everything a run produces stays under `data/local_eval/` (gitignored). Local results use E4B, not 31B: use them to
+compare agent changes, then confirm promising ones on Kaggle.
 
 ## Key dates (11:59 PM UTC)
 

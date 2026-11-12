@@ -1,4 +1,5 @@
-"""Summarise a debug run downloaded from Kaggle (kaggle kernels output ... -p data/runs/<name>).
+"""Summarise an agent run: a Kaggle debug run (data/runs/<name>, layout debug_out/...) or a local run
+(data/local_eval/runs/<name>, layout summary.csv + patches/ + task_results/), and compare two runs.
 
 For every task it reads the ATIF trace (results/traces/trace_<id>.json), the agent patch
 (debug_out/patches/<id>.patch) and the task's reference fix / hidden tests (data/tasks.jsonl), and writes:
@@ -6,8 +7,14 @@ For every task it reads the ATIF trace (results/traces/trace_<id>.json), the age
   <run>/analysis/summary.md        one table row per task + per-task notes
   <run>/analysis/<id>.timeline.md  every agent step: thinking excerpt, tool call, output excerpt, elapsed time
 
+Also reports behaviour metrics (ran existing tests, first edit, cap hits) and a leakage audit: any tool call that
+touches the answers or the host (tasks.jsonl, /kaggle/input, *.patch outside /workspace, /Users/...) is flagged,
+and that task should not count.
+
 Usage:
     python src/utils/analyze_run.py data/runs/v1_debug
+    python src/utils/analyze_run.py data/local_eval/runs/exp_A
+    python src/utils/analyze_run.py --compare data/local_eval/runs/exp_A data/local_eval/runs/exp_B
 """
 
 from __future__ import annotations
@@ -21,6 +28,23 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TASKS = REPO_ROOT / "data" / "tasks.jsonl"
 EDIT_TOOLS = {"edit_file", "write_file"}
+LEAK_PATTERNS = [r"tasks\.jsonl", r"/kaggle/input", r"test_patch", r"gold", r"/Users/", r"\.\./\.\./", r"snapshots/",
+                 r"(?<!/workspace/)[\w/.-]*\.patch\b"]
+
+
+def leak_hits(calls: list[dict]) -> list[str]:
+    hits = []
+    for i, c in enumerate(calls, 1):
+        text = json.dumps(c["args"])
+        for pat in LEAK_PATTERNS:
+            if re.search(pat, text):
+                hits.append(f"#{i} {c['name']}: {short(text, 160)}")
+                break
+    return hits
+
+
+def ran_existing_tests(calls: list[dict]) -> bool:
+    return any(c["name"] == "run_command" and re.search(r"pytest\s+\S*tests?/", str(c["args"])) for c in calls)
 
 
 def diff_files(diff: str) -> list[str]:
@@ -78,6 +102,8 @@ def analyse_trace(path: Path) -> dict:
     submitted = any(c["name"] == "submit_patch" for c in calls)
     final = next((s.get("message") for s in reversed(steps) if (s.get("extra") or {}).get("event_type") == "final"), "")
     return {
+        "leaks": leak_hits(calls),
+        "ran_existing_tests": ran_existing_tests(calls),
         "n_calls": len(calls),
         "tools": [c["name"] for c in calls],
         "first_edit_call": first_edit,
@@ -89,7 +115,35 @@ def analyse_trace(path: Path) -> dict:
     }
 
 
+def layout(run: Path) -> tuple[Path, Path]:
+    """(summary.csv, patches dir) for a Kaggle debug run or a local run."""
+    if (run / "debug_out" / "summary.csv").exists():
+        return run / "debug_out" / "summary.csv", run / "debug_out" / "patches"
+    return run / "summary.csv", run / "patches"
+
+
+def compare(run_a: Path, run_b: Path) -> int:
+    a = {r["instance_id"]: r for r in csv.DictReader(open(layout(run_a)[0]))}
+    b = {r["instance_id"]: r for r in csv.DictReader(open(layout(run_b)[0]))}
+    common = [t for t in a if t in b]
+    ok = lambda r: str(r.get("resolved")) == "True"
+    wins = [t for t in common if ok(b[t]) and not ok(a[t])]
+    losses = [t for t in common if ok(a[t]) and not ok(b[t])]
+    both = [t for t in common if ok(a[t]) and ok(b[t])]
+    print(f"# Compare A={run_a.name}  B={run_b.name}  ({len(common)} common tasks)\n")
+    print(f"A resolved {sum(ok(a[t]) for t in common)} | B resolved {sum(ok(b[t]) for t in common)} | both {len(both)}")
+    print(f"B wins ({len(wins)}): {', '.join(wins) or '-'}")
+    print(f"B losses ({len(losses)}): {', '.join(losses) or '-'}")
+    mean = lambda rows, k: sum(float(r[k]) for r in rows if r.get(k) not in ("", None)) / max(1, sum(r.get(k) not in ("", None) for r in rows))
+    for k in ("tool_calls", "duration_seconds"):
+        print(f"mean {k}: A {mean([a[t] for t in common], k):.1f} | B {mean([b[t] for t in common], k):.1f}")
+    print("\nNote: with temperature 1.0 two runs of the same config differ by a few tasks; treat small gaps as noise.")
+    return 0
+
+
 def main() -> int:
+    if len(sys.argv) == 4 and sys.argv[1] == "--compare":
+        return compare(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve())
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
@@ -97,7 +151,8 @@ def main() -> int:
     out = run / "analysis"
     out.mkdir(exist_ok=True)
     tasks = {json.loads(l)["instance_id"]: json.loads(l) for l in open(TASKS)}
-    summary = list(csv.DictReader(open(run / "debug_out" / "summary.csv")))
+    summary_csv, patches_dir = layout(run)
+    summary = list(csv.DictReader(open(summary_csv)))
 
     rows, notes = [], []
     for r in summary:
@@ -105,7 +160,7 @@ def main() -> int:
         task = tasks[tid]
         trace_path = run / "results" / "traces" / f"trace_{tid}.json"
         tr = analyse_trace(trace_path) if trace_path.exists() else None
-        patch = (run / "debug_out" / "patches" / f"{tid}.patch").read_text() if (run / "debug_out" / "patches" / f"{tid}.patch").exists() else ""
+        patch = (patches_dir / f"{tid}.patch").read_text() if (patches_dir / f"{tid}.patch").exists() else ""
         agent_files, gold_files, test_files = diff_files(patch), diff_files(task["patch"]), diff_files(task["test_patch"])
         missed = sorted(set(gold_files) - set(agent_files))
         extra = sorted(set(agent_files) - set(gold_files))
@@ -119,6 +174,8 @@ def main() -> int:
             "pytest runs": len(tr["pytest_calls"]) if tr else "",
             "submitted": tr["submitted"] if tr else "",
             "files ok": "yes" if not missed and not extra else f"missed {len(missed)}, extra {len(extra)}",
+            "ran tests/": tr["ran_existing_tests"] if tr else "",
+            "LEAK": f"{len(tr['leaks'])}!" if tr and tr["leaks"] else "",
             "error": r["error"],
         })
         notes.append(
@@ -128,7 +185,8 @@ def main() -> int:
             f"- missed files: {missed or '-'} | extra files: {extra or '-'}\n"
             f"- hidden test files: {test_files}\n"
             f"- tools used: {', '.join(tr['tools']) if tr else '-'}\n"
-            f"- final message: {short(tr['final_message'], 500) if tr else '-'}\n"
+            + (f"- **LEAKAGE AUDIT**: {'; '.join(tr['leaks'])}\n" if tr and tr["leaks"] else "")
+            + f"- final message: {short(tr['final_message'], 500) if tr else '-'}\n"
         )
         if tr:
             (out / f"{tid}.timeline.md").write_text(f"# {tid} timeline\n\n" + "\n".join(tr["timeline"]) + "\n")
