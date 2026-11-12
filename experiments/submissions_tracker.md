@@ -104,6 +104,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | Run | Date | Tasks | Resolved | Avg min/task | Avg calls/task | Notes |
 |---|---|---|---|---|---|---|
 | Local Docker, E4B (`v2_e4b_dev12_r1`) | 2026-11-12 | 12 (dev12) | 2 (fastapi_14463, requests_6592) | 8.3 | 10.2 | vs v1: +1 win (requests_6592), 0 losses. 5 tasks hit the 12-min cap (v1: 0). No leaks. |
+| Public LB | 2026-11-12 15:29 UTC | ~60 | pending | – | – | Submission ref 58277375; dataset version `v2 a6c690d`; submit notebook `angelgldh/gemma4-agent-submit` v2 (zip checked identical to the v2 commit). |
 
 ### Learnings (v2 local run)
 
