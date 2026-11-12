@@ -15,6 +15,7 @@ Usage (.venv):
     python src/utils/analyze_run.py data/runs/v1_debug
     python src/utils/analyze_run.py data/local_eval/runs/exp_A
     python src/utils/analyze_run.py --compare data/local_eval/runs/exp_A data/local_eval/runs/exp_B
+    python src/utils/analyze_run.py --compare runs/v2_dev12,runs/v2_dev24new runs/v3a_dev24   # merge runs per side
 """
 
 from __future__ import annotations
@@ -72,12 +73,13 @@ class TraceSummary:
     timeline: list[str]
     final_message: str = ""
     tokens: int | None = None
+    text_turns: int = 0             # agent turns without a tool call (excluding the final answer)
 
     @classmethod
     def from_file(cls, path: Path) -> TraceSummary:
         t = json.loads(Path(path).read_text())
         steps = t.get("steps", [])
-        calls, timeline = [], []
+        calls, timeline, text_turns = [], [], 0
         for s in steps:
             if s.get("source") != "agent":
                 continue
@@ -86,17 +88,19 @@ class TraceSummary:
             tcs = s.get("tool_calls") or []
             obs = s.get("observation")
             if not tcs:
+                text_turns += (s.get("extra") or {}).get("event_type") != "final"
                 timeline.append(f"- **t={elapsed:.0f}s** (text) {short(msg, 400)}" if elapsed else f"- (text) {short(msg, 400)}")
                 continue
             for tc in tcs:
-                calls.append({"name": tc.get("function_name"), "args": tc.get("arguments") or {}, "t": elapsed})
+                calls.append({"name": tc.get("function_name"), "args": tc.get("arguments") or {}, "t": elapsed,
+                              "obs": json.dumps(obs) if obs is not None else ""})
                 timeline.append(
                     f"- **#{len(calls)} t={elapsed:.0f}s `{tc.get('function_name')}`** {short(tc.get('arguments'), 350)}\n"
                     f"  - thought: {short(msg, 250)}\n"
                     f"  - output: {parse_observation(obs)}"
                 )
         final = next((s.get("message") for s in reversed(steps) if (s.get("extra") or {}).get("event_type") == "final"), "")
-        return cls(calls, timeline, final, (t.get("final_metrics") or {}).get("total_tokens"))
+        return cls(calls, timeline, final, (t.get("final_metrics") or {}).get("total_tokens"), text_turns)
 
     @property
     def n_calls(self) -> int:
@@ -130,6 +134,22 @@ class TraceSummary:
     def submitted(self) -> bool:
         return "submit_patch" in self.tools
 
+    @property
+    def calls_before_first_edit(self) -> int:
+        return (self.first_edit_call or self.n_calls + 1) - 1
+
+    @property
+    def tmp_checks(self) -> int:
+        return sum(c["name"] == "run_command" and bool(re.search(C.TMP_CHECK_PATTERN, str(c["args"]))) for c in self.calls)
+
+    @property
+    def pytest_exits_seen(self) -> list[int]:
+        return [int(m) for c in self.calls if c["name"] == "run_command" for m in re.findall(C.PYTEST_EXIT_PATTERN, c["obs"])]
+
+    @property
+    def saw_failing_tests(self) -> bool:
+        return any(code != 0 for code in self.pytest_exits_seen)
+
 
 # ---- one run / two runs -------------------------------------------------------------------------------------------
 @dataclass
@@ -144,6 +164,8 @@ class Comparison:
     both: list[str]
     mean_a: dict[str, float] = field(default_factory=dict)
     mean_b: dict[str, float] = field(default_factory=dict)
+    behaviour_a: dict[str, object] = field(default_factory=dict)
+    behaviour_b: dict[str, object] = field(default_factory=dict)
 
     def render(self) -> str:
         lines = [f"# Compare A={self.name_a}  B={self.name_b}  ({len(self.common)} common tasks)\n",
@@ -151,6 +173,9 @@ class Comparison:
                  f"B wins ({len(self.wins)}): {', '.join(self.wins) or '-'}",
                  f"B losses ({len(self.losses)}): {', '.join(self.losses) or '-'}"]
         lines += [f"mean {k}: A {self.mean_a[k]:.1f} | B {self.mean_b[k]:.1f}" for k in COMPARE_METRICS]
+        if self.behaviour_a:
+            lines += ["\nBehaviour (A | B):"] + [f"  {k}: {self.behaviour_a[k]} | {self.behaviour_b.get(k, '-')}"
+                                                for k in self.behaviour_a]
         lines.append("\nNote: with temperature 1.0 two runs of the same config differ by a few tasks; treat small gaps as noise.")
         return "\n".join(lines)
 
@@ -180,19 +205,68 @@ class RunAnalysis:
     def trace_path(self, task_id: str) -> Path:
         return self.layout.trace(task_id)
 
+    def call_cap(self) -> int:
+        info = self.run / "run_info.json"
+        ev = json.loads(info.read_text()).get("eval_section", {}) if info.exists() else {}
+        return int(ev.get("max_tool_calls", C.DEFAULT_CALL_CAP))
+
+    def behaviour(self, ids: list[str]) -> dict[str, object]:
+        """Counts over `ids` (tasks of this run): the targets of the Phase 3 decision rule."""
+        rows = {r["instance_id"]: r for r in self.rows() if r["instance_id"] in ids}
+        cap = self.call_cap()
+        traces = [TraceSummary.from_file(self.trace_path(t)) for t in rows if self.trace_path(t).exists()]
+        out: dict[str, object] = {
+            "tasks": len(rows),
+            "hit call cap": sum(int(float(r.get("tool_calls") or 0)) >= cap for r in rows.values()),
+            "timeouts": sum(bool(re.search(C.TIMEOUT_ERROR_PATTERN, r.get("error") or "", re.I)) for r in rows.values()),
+            "empty patches": sum(str(r.get("patch_chars")) in ("0", "") for r in rows.values() if "patch_chars" in r),
+        }
+        if traces:
+            out.update({
+                "text-only turns": sum(t.text_turns for t in traces),
+                "mean calls before first edit": round(sum(t.calls_before_first_edit for t in traces) / len(traces), 1),
+                "tasks with a /tmp check": sum(t.tmp_checks > 0 for t in traces),
+                "tasks that ran pytest": sum(bool(t.pytest_calls) for t in traces),
+                "tasks that saw failing tests": sum(t.saw_failing_tests for t in traces),
+            })
+        return out
+
     @staticmethod
-    def compare(run_a: Path, run_b: Path) -> Comparison:
-        a = {r["instance_id"]: r for r in RunAnalysis(run_a).rows()}
-        b = {r["instance_id"]: r for r in RunAnalysis(run_b).rows()}
+    def _side(runs: Path | list[Path]) -> tuple[str, dict[str, dict], list[RunAnalysis]]:
+        analyses = [RunAnalysis(r) for r in (runs if isinstance(runs, list) else [runs])]
+        rows: dict[str, dict] = {}
+        for a in analyses:
+            rows.update({r["instance_id"]: r for r in a.rows()})
+        return "+".join(a.run.name for a in analyses), rows, analyses
+
+    @staticmethod
+    def _merged_behaviour(analyses: list[RunAnalysis], ids: list[str]) -> dict[str, object]:
+        parts = [a.behaviour([i for i in ids if i in {r["instance_id"] for r in a.rows()}]) for a in analyses]
+        merged: dict[str, object] = {}
+        for k in parts[0]:
+            vals = [p[k] for p in parts if k in p]
+            if k.startswith("mean"):
+                weights = [p["tasks"] for p in parts if k in p]
+                merged[k] = round(sum(v * w for v, w in zip(vals, weights, strict=True)) / max(1, sum(weights)), 1)
+            else:
+                merged[k] = sum(vals)
+        return merged
+
+    @staticmethod
+    def compare(run_a: Path | list[Path], run_b: Path | list[Path]) -> Comparison:
+        name_a, a, an_a = RunAnalysis._side(run_a)
+        name_b, b, an_b = RunAnalysis._side(run_b)
         common = [t for t in a if t in b]
         return Comparison(
-            Path(run_a).resolve().name, Path(run_b).resolve().name, common,
+            name_a, name_b, common,
             sum(_is_resolved(a[t]) for t in common), sum(_is_resolved(b[t]) for t in common),
             wins=[t for t in common if _is_resolved(b[t]) and not _is_resolved(a[t])],
             losses=[t for t in common if _is_resolved(a[t]) and not _is_resolved(b[t])],
             both=[t for t in common if _is_resolved(a[t]) and _is_resolved(b[t])],
             mean_a={k: _mean([a[t] for t in common], k) for k in COMPARE_METRICS},
             mean_b={k: _mean([b[t] for t in common], k) for k in COMPARE_METRICS},
+            behaviour_a=RunAnalysis._merged_behaviour(an_a, common),
+            behaviour_b=RunAnalysis._merged_behaviour(an_b, common),
         )
 
     def write_report(self) -> str:
@@ -252,8 +326,9 @@ class RunAnalysis:
 
 
 def main() -> int:
-    if len(sys.argv) == 4 and sys.argv[1] == "--compare":
-        print(RunAnalysis.compare(Path(sys.argv[2]), Path(sys.argv[3])).render())
+    if len(sys.argv) == 4 and sys.argv[1] == "--compare":   # each side: one run folder or several, comma-separated
+        side = lambda arg: [Path(p) for p in arg.split(",")]  # noqa: E731
+        print(RunAnalysis.compare(side(sys.argv[2]), side(sys.argv[3])).render())
         return 0
     if len(sys.argv) != 2:
         print(__doc__)

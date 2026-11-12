@@ -95,3 +95,37 @@ def test_layout_detects_kaggle_and_local(tmp_path: Path) -> None:
     (tmp_path / "l").mkdir()
     assert RunAnalysis(tmp_path / "k").summary_csv == tmp_path / "k" / "debug_out" / "summary.csv"
     assert RunAnalysis(tmp_path / "l").patches_dir == tmp_path / "l" / "patches"
+
+
+# ---- behaviour metrics (Phase 3 decision rule) ----------------------------------------------------------------------
+BEHAVIOUR_STEPS = [
+    step(5, msg="The user wants me to continue."),                                     # text-only turn
+    step(9, "run_command", {"command": "git grep -n foo"}),
+    step(12, "run_command", {"command": "cat > /tmp/check.py << 'EOF'\nprint(1)\nEOF"}),
+    step(14, "run_command", {"command": "python /tmp/check.py"}),
+    step(20, "edit_file", {"filepath": "a.py", "old_string": "x", "new_string": "y"}),
+    step(30, "run_command", {"command": "python -m pytest tests/t.py -q > /tmp/o 2>&1; echo PYTEST_EXIT=$?"},
+         obs={"status": "ok", "stdout": "PYTEST_EXIT=1\n1 failed"}),
+    step(40, "run_command", {"command": "python -m pytest tests/t.py -q > /tmp/o 2>&1; echo PYTEST_EXIT=$?"},
+         obs={"status": "ok", "stdout": "PYTEST_EXIT=0\n3 passed"}),
+    step(41, msg="Fixed.", event="final"),
+]
+
+
+def test_behaviour_metrics(tmp_path: Path) -> None:
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", BEHAVIOUR_STEPS))
+    assert t.text_turns == 1                    # the final message does not count
+    assert t.calls_before_first_edit == 3
+    assert t.tmp_checks == 1                    # running a /tmp script, not writing it
+    assert t.pytest_exits_seen == [1, 0]
+    assert t.saw_failing_tests is True
+
+
+def test_compare_accepts_several_runs_per_side_and_reports_behaviour(tmp_path: Path) -> None:
+    a1 = _run(tmp_path / "A1", [{"instance_id": "t1", "resolved": "True", "tool_calls": 10, "duration_seconds": 60}])
+    a2 = _run(tmp_path / "A2", [{"instance_id": "t2", "resolved": "False", "tool_calls": 28, "duration_seconds": 720}])
+    b = _run(tmp_path / "B", [{"instance_id": "t1", "resolved": "True", "tool_calls": 9, "duration_seconds": 50},
+                              {"instance_id": "t2", "resolved": "True", "tool_calls": 12, "duration_seconds": 100}])
+    cmp = RunAnalysis.compare([a1, a2], [b])
+    assert cmp.common == ["t1", "t2"] and cmp.wins == ["t2"]
+    assert "hit call cap" in cmp.render() and "behaviour" in cmp.render().lower()

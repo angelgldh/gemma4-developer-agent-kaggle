@@ -136,6 +136,14 @@ Results and learnings of every local and re-graded run are in `experiments/submi
 - Residual risk: public tasks are merged PRs, so the model may have seen the fix in pre-training (more likely for
   older tasks). Not detectable from traces; another reason OOD-45 (post-release) is the held-out check.
 
+## Check F: does Ollama honour `thinking_budget`? (2026-11-12) No.
+
+- ADK's LiteLlm forwards only temperature/top_p/top_k/max_output_tokens. `adk_submission` bridges the thinking config
+  into `extra_body.thinking_token_budget` + `chat_template_kwargs.enable_thinking` (vLLM fields). Ollama's OpenAI
+  endpoint ignores both, so locally thinking is uncapped (seen: ~6,000-token turns, ~5 min at ~21 tok/s).
+- On Kaggle / the scorer (vLLM) the 4,096 budget applies; 31B had no time-cap hits on dev12. So long-turn timeouts
+  in local E4B runs are partly a local artefact: do not tune the bundle against them. Local runs keep the 12-min cap.
+
 ## Using it in the iteration cycle
 
 1. Idea (from failure labels of the last run) → 2. variant bundle (one change) → 3. overnight A/B on the dev set →

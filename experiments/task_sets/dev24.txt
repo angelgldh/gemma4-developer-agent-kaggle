@@ -1,0 +1,26 @@
+# dev24: 24 calibrated public tasks, stratified by repo x difficulty
+# source: calibration 'full_v1', seed 0, min statement chars 150, includes dev12.txt
+fastapi_14463  # fastapi/fastapi easy
+fastapi_14986  # fastapi/fastapi medium
+rich_3454  # Textualize/rich easy
+fastapi_15800  # fastapi/fastapi hard
+requests_6592  # psf/requests easy
+rich_3675  # Textualize/rich medium
+rich_3061  # Textualize/rich hard
+requests_7505  # psf/requests medium
+httpx_3672  # encode/httpx hard
+fastapi_14487  # fastapi/fastapi easy
+fastapi_14266  # fastapi/fastapi medium
+rich_3296  # Textualize/rich easy
+fastapi_14479  # fastapi/fastapi easy
+fastapi_15763  # fastapi/fastapi medium
+fastapi_14448  # fastapi/fastapi hard
+rich_2943  # Textualize/rich easy
+requests_7328  # psf/requests easy
+rich_3535  # Textualize/rich medium
+rich_4070  # Textualize/rich hard
+requests_7309  # psf/requests medium
+fastapi_14786  # fastapi/fastapi easy
+fastapi_14349  # fastapi/fastapi medium
+fastapi_15785  # fastapi/fastapi hard
+rich_3905  # Textualize/rich easy

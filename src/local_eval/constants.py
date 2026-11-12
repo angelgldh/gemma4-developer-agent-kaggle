@@ -20,6 +20,17 @@ CALIBRATION_RESULTS = "results.csv"
 REGRADED_SUBDIR = "regraded"                            # grade_patches.py writes <run>/regraded/
 DEFAULT_CALIBRATION = "full_v1"                         # calibrate.py run that defines "calibrated" public tasks
 
+# ---- OOD-45 held-out source (rodrigospalma/ood45-bugfix-split, CC BY 4.0) ---------------------------------------
+OOD45_DATASET = "rodrigospalma/ood45-bugfix-split"
+OOD45_DIR = DATA_DIR / "ood45"
+OOD45_RAW_DIR = OOD45_DIR / "meta"                       # dataset files as downloaded (tasks.jsonl, wheels/, ...)
+OOD45_SNAPSHOTS_DIR = OOD45_DIR / "snapshots"
+OOD45_WHEEL_HOUSE = OOD45_DIR / "wheels" / "house"
+OOD45_WHEEL_SET = "x86_64-cp313"                         # matches the Docker sandbox image
+OOD45_TASKS_FILE = OOD45_DIR / "tasks.jsonl"             # converted: swegemma fields, rewritten statements only
+OOD45_FLAGS_FILE = OOD45_DIR / "task_flags.json"         # env_overlay / interface_hint / spec_added ... per task
+OOD45_CALIBRATION = "ood45_v1"
+
 # ---- model server (Ollama, OpenAI-compatible) -------------------------------------------------------------------
 OLLAMA_API_BASE = "http://localhost:11434/v1"
 OLLAMA_VERSION_PATH = "/api/version"

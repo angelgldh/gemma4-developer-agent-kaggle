@@ -44,6 +44,10 @@ LEAK_PATTERNS = (r"tasks\.jsonl", r"/kaggle/input", r"test_patch", r"gold", r"/U
 SHELL_EDIT_PATTERN = r"sed -i|>\s*/workspace|apply"
 EXISTING_TESTS_PATTERN = r"pytest\s+\S*tests?/"
 EXCERPT_CHARS = 300
+PYTEST_EXIT_PATTERN = r"PYTEST_EXIT=(\d+)"
+TMP_CHECK_PATTERN = r"python3?\s+/tmp/\S+\.py"        # running a scratch check script (not writing it)
+TIMEOUT_ERROR_PATTERN = r"timeout|timed out"
+DEFAULT_CALL_CAP = 28                                    # used when a run has no run_info.json eval_section
 OBSERVATION_KEYS = ("status", "exit_code", "error", "stdout", "stderr", "content", "patch_size", "files_changed")
 
 # ---- Kaggle dataset upload (upload_dataset.py) -------------------------------------------------------------------

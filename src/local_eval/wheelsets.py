@@ -170,6 +170,8 @@ class WheelSetBuilder:
         folder = self.out_root / task_id
         shutil.rmtree(folder, ignore_errors=True)
         folder.mkdir(parents=True)
+        if repo in self.policy.fixed_sets:
+            return self._build_fixed(folder, task_id, repo)
         chosen = self.base_set(repo)
         chosen.update(self.snapshot_picks(snapshot_pyproject(snapshot), repo, chosen))
         for name, ver in self.policy.pins.get(task_id, {}).items():
@@ -180,6 +182,19 @@ class WheelSetBuilder:
             write_async_shim_wheel(folder)
         manifest = {"task": task_id, "repo": repo, "python": C.PYTHON_TAG,
                     "wheels": sorted(w.name for w in folder.glob("*.whl"))}
+        (folder / "manifest.json").write_text(json.dumps(manifest, indent=2))
+        return folder
+
+
+    def _build_fixed(self, folder: Path, task_id: str, repo: str) -> Path:
+        """A pre-validated environment: link exactly the listed wheels from the primary wheel folder."""
+        for name in self.policy.fixed_sets[repo]:
+            src = self.source.primary_wheels_dir / name
+            if not src.exists():
+                raise FileNotFoundError(f"{task_id}: wheel {name} of the fixed set for {repo} is missing in {src.parent}")
+            (folder / name).symlink_to(src.resolve())
+        manifest = {"task": task_id, "repo": repo, "python": C.PYTHON_TAG, "fixed_set": True,
+                    "wheels": sorted(self.policy.fixed_sets[repo])}
         (folder / "manifest.json").write_text(json.dumps(manifest, indent=2))
         return folder
 

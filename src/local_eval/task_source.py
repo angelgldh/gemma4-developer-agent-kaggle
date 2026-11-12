@@ -36,6 +36,8 @@ class WheelPolicy:
     """tasks that only pass on Python 3.12 (the image is 3.13): excluded."""
     async_tests: frozenset[str] = frozenset()
     """tasks whose hidden tests are `async def` without a plugin: get the async shim wheel."""
+    fixed_sets: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """repo -> exact wheel file names (a pre-validated environment, e.g. OOD-45): used as is, no selection."""
 
 
 @lru_cache(maxsize=8)
@@ -131,6 +133,11 @@ PUBLIC = TaskSource(
 )
 
 SOURCES: dict[str, TaskSource] = {PUBLIC.name: PUBLIC}
+
+# Other sources register themselves; imported last because they build on the classes above.
+from local_eval.sources.ood45 import OOD45  # noqa: E402
+
+SOURCES[OOD45.name] = OOD45
 
 
 def get_source(name: str) -> TaskSource:
