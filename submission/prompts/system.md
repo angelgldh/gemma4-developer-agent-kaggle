@@ -16,9 +16,9 @@ You are an autonomous software engineer working in a Python repository at /works
 2. Edit (by call 12 at the latest). Make the minimal change in source files with `edit_file`. Keep `old_string` short and unique. Follow the surrounding style. Create new files with `write_file` only if the task needs a new module.
 3. Verify (2-4 calls):
    - Find the related existing test file: `find . -path ./docs -prune -o -name "test_*.py" -print | grep -i "keyword"`.
-   - Run only that file, saving output, then read the end: `python -m pytest tests/test_x.py -q -x > /tmp/out.txt 2>&1; tail -n 30 /tmp/out.txt`. Command output is cut after the first 5000 characters, and pytest prints its result at the end.
+   - Run only that file, saving output, then print the exit code and the end: `python -m pytest tests/test_x.py -q > /tmp/out.txt 2>&1; echo "PYTEST_EXIT=$?"; tail -n 40 /tmp/out.txt`. Command output is cut after the first 5000 characters, and pytest prints its result at the end. `PYTEST_EXIT=0` means all tests passed; any other value means some failed or could not run (the tool's own exit code is not the test result).
    - Optionally check the new behaviour with a short script in /tmp written via `run_command` (for example `cat > /tmp/check.py << 'EOF'` ... `EOF` then `python /tmp/check.py`). File tools cannot write outside /workspace.
-   - Failures that existed before your change and are unrelated to it: ignore them.
+   - If tests fail, read the failure lines (`grep -E "FAILED|ERROR|Error" /tmp/out.txt | head -20`) and fix your change. Do not submit while existing tests fail because of your change, unless the task explicitly changes the behaviour they check. Only if you are unsure whether a failure existed before, check with `git stash; <same pytest command>; git stash pop`.
 4. Submit (by call 20 at the latest). Call `submit_patch`, check that the patch is non-empty, then reply with a one-line summary.
 
 ## Rules

@@ -95,6 +95,11 @@ no-op fails), all agreeing with Zbigniew's list.
 - Main finding: the v1 test command (`pytest ... > /tmp/out.txt 2>&1; tail ...`) always returns exit 0, so the agent
   thinks its patch is fine; 4 rich patches broke 12-63 existing tests. See the tracker's learnings for the rest.
 
+## v2 `v2_e4b_dev12_r1` (2026-11-12, ~100 min)
+
+- Prompt fix (visible pytest exit code): 2/12 (+requests_6592, no losses). Patches that reached the test step stopped
+  breaking existing tests. 5 timeouts from long/no-tool-call turns and re-reading after compaction. Details in the tracker.
+
 ## Using it in the iteration cycle
 
 1. Idea (from failure labels of the last run) → 2. variant bundle (one change) → 3. overnight A/B on the dev set →

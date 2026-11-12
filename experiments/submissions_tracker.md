@@ -90,3 +90,25 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 - Before tuning the prompt: make local evaluation trustworthy. Run Phase 2 with the REFERENCE patches (no model, CPU) to see which tasks can pass at all in this environment, and save test output for every task.
 - Local baseline (E4B, dev12, 1/12): the agent now runs the existing test file in 10 of 12 tasks, but **the prompt's test command hides failures**: `pytest ... > /tmp/out.txt 2>&1; tail -n 30 /tmp/out.txt` reports tail's exit code (always 0), and `-x` stops at the first failure. In rich_3061/3296/3454/3675 the agent saw exit 0 and submitted patches that broke 12-63 existing tests. Fix for v2: make the exit code visible (`...; echo "PYTEST_EXIT=$?"` before tail) and tell the agent not to submit while existing tests fail unless the task changes that behaviour.
 - Other local failure modes: wrong file (fastapi_14266, fastapi_14487 edited docs instead of `docs_src/`), missed second file (rich_3675, requests_7505), multi-file tasks too big for the budget (httpx_3672, fastapi_15800), near misses (requests_6592 and requests_7505: 1-2 hidden tests fail).
+
+## v2: visible test exit code (prompt fix)
+
+- Base: v1 (`git tag v1`). Single change, in `prompts/system.md` step 3 (Verify), plus agent name `swe_agent_v2`:
+  - test command is now `python -m pytest tests/test_x.py -q > /tmp/out.txt 2>&1; echo "PYTEST_EXIT=$?"; tail -n 40 /tmp/out.txt` (no `-x`), with a note that only `PYTEST_EXIT=0` means passed;
+  - "ignore pre-existing failures" replaced by: read the FAILED lines, do not submit while existing tests fail because of your change unless the task changes that behaviour; if unsure, compare with `git stash`.
+- Hypothesis: v1 agents submitted patches that broke existing tests because `; tail` always reported exit 0 (4 rich tasks in `v1_e4b_dev12_r1`). Seeing the real result should turn some of those into fixes.
+- Local A/B: `v2_e4b_dev12_r1` vs `v1_e4b_dev12_r1` (dev12, E4B, 12-min cap). Noise not measured yet, so +/-1-2 tasks is inconclusive.
+
+### Results
+
+| Run | Date | Tasks | Resolved | Avg min/task | Avg calls/task | Notes |
+|---|---|---|---|---|---|---|
+| Local Docker, E4B (`v2_e4b_dev12_r1`) | 2026-11-12 | 12 (dev12) | 2 (fastapi_14463, requests_6592) | 8.3 | 10.2 | vs v1: +1 win (requests_6592), 0 losses. 5 tasks hit the 12-min cap (v1: 0). No leaks. |
+
+### Learnings (v2 local run)
+
+- Where the agent reached the test step, its patches no longer broke existing tests: rich_3296 graded 1 failed / 23 passed (v1: 20 failed), rich_3675 1 failed / 98 passed (v1: 63 failed). The remaining failure in each is the new hidden test.
+- The agent never actually saw `PYTEST_EXIT` != 0 and never used `git stash`, so the "fix before submitting" rule is untested so far.
+- 1/12 -> 2/12 is within noise. Noise (v1 vs v1) still unmeasured.
+- 5 timeouts, not caused by the prompt change (none of them reached the test step). Typical model speed was unchanged (median 16-17 s per step in both runs). Time went into a few very long turns (up to ~6,000 output tokens, ~5 min) and text-only turns with no tool call ("The user wants me to continue..."). In rich_3061 the agent read `rich/text.py` in chunks repeatedly: after events compaction (~14k tokens) it lost what it had read and started again.
+- Candidate next changes (one at a time): forbid text-only turns / require a tool call every turn; read with `git grep -n` + narrow ranges instead of whole-file chunks; cap long thinking (check whether Ollama honours `thinking_budget`).
