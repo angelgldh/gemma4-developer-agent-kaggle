@@ -100,6 +100,13 @@ no-op fails), all agreeing with Zbigniew's list.
 - Prompt fix (visible pytest exit code): 2/12 (+requests_6592, no losses). Patches that reached the test step stopped
   breaking existing tests. 5 timeouts from long/no-tool-call turns and re-reading after compaction. Details in the tracker.
 
+## Re-grading Kaggle runs (`grade_patches.py`)
+
+- `src/local_eval/grade_patches.py <run>` grades another run's patches (Kaggle debug layout or local) in the calibrated
+  sandbox and writes `<run>/regraded/summary.csv` (works with `analyze_run.py --compare`).
+- v1-31B debug run (2026-11-11): Kaggle notebook said 1/8; re-graded **5/7 calibrated**. The notebook's grading is not
+  usable; always re-grade locally. 31B is much stronger than E4B (E4B v1: 1/12 on dev12).
+
 ## Using it in the iteration cycle
 
 1. Idea (from failure labels of the last run) → 2. variant bundle (one change) → 3. overnight A/B on the dev set →
