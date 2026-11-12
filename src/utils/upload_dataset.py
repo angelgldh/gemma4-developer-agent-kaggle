@@ -33,24 +33,16 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from package import REPO_ROOT, validate  # noqa: E402
-
-OWNER = "angelgldh"
-SLUG = "gemma4-coding-agent-dec2026"
-TITLE = "Gemma4 Coding Agent Dec2026"
-SUBTITLE = "Private agent configs for the Gemma 4 Developer Agent competition"
-LICENSE = "Apache 2.0"
-FOLDER_IN_DATASET = "submission"
+from common.constants import KAGGLE_OWNER, REPO_ROOT, SUBMISSION_DATASET_SLUG, SUBMISSION_DIR
+from common.repo_utils import git
+from utils.constants import DATASET_FOLDER, DATASET_LICENSE, DATASET_SUBTITLE, DATASET_TITLE
+from utils.package import BundleValidator
 
 
 def kaggle_cli() -> str:
     local = Path(sys.executable).parent / "kaggle"
     return str(local) if local.exists() else (shutil.which("kaggle") or "kaggle")
 
-
-def git(*args: str) -> str:
-    return subprocess.run(["git", *args], cwd=REPO_ROOT, capture_output=True, text=True).stdout.strip()
 
 
 def dataset_exists(ref: str) -> bool:
@@ -60,17 +52,18 @@ def dataset_exists(ref: str) -> bool:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--src", default=str(REPO_ROOT / "submission"))
+    ap.add_argument("--src", default=str(SUBMISSION_DIR))
     ap.add_argument("-m", "--message", help="version note (default: '<tag> <commit>')")
     ap.add_argument("--yes", action="store_true", help="actually upload (default is a dry run)")
     ap.add_argument("--allow-dirty", action="store_true", help="upload even if submission/ has uncommitted changes")
     args = ap.parse_args()
 
     src = Path(args.src).resolve()
-    ref = f"{OWNER}/{SLUG}"
+    ref = f"{KAGGLE_OWNER}/{SUBMISSION_DATASET_SLUG}"
 
     # 1. validate
-    report, files, _ = validate(src)
+    result = BundleValidator(src).validate()
+    report, files = result.report, result.files
     for w in report.warnings:
         print(f"WARN  {w}")
     if report.errors:
@@ -91,10 +84,10 @@ def main() -> int:
 
     # 3. stage
     stage = Path(tempfile.mkdtemp(prefix="kaggle_ds_"))
-    meta = {"title": TITLE, "id": ref, "subtitle": SUBTITLE, "licenses": [{"name": LICENSE}]}
+    meta = {"title": DATASET_TITLE, "id": ref, "subtitle": DATASET_SUBTITLE, "licenses": [{"name": DATASET_LICENSE}]}
     (stage / "dataset-metadata.json").write_text(json.dumps(meta, indent=2))
     for f in files:
-        dest = stage / FOLDER_IN_DATASET / f.relative_to(src)
+        dest = stage / DATASET_FOLDER / f.relative_to(src)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(f, dest)
 

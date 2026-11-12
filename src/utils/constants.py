@@ -1,0 +1,53 @@
+"""Constants for `utils` (plain Python, .venv): bundle validation rules, run analysis, Kaggle dataset upload.
+
+Validation rules mirror data/HARNESS_README.md §2 (the harness's own submission checks).
+"""
+
+from __future__ import annotations
+
+# ---- bundle validation (package.py) ------------------------------------------------------------------------------
+ROOT_CONFIG_NAMES = ("agent.yaml", "agent.yml", "root_agent.yaml", "root_agent.yml")
+ALLOWED_EXTENSIONS = frozenset({".yaml", ".yml", ".md", ".txt", ".py", ".json", ".safetensors"})
+INCLUDE_TEXT_SUFFIXES = (".md", ".txt")
+INCLUDE_YAML_SUFFIXES = (".yaml", ".yml")
+MAX_TOTAL_BYTES = 3 * 1024**3
+MAX_INCLUDE_DEPTH = 10
+KNOWN_TOOLS = frozenset({
+    "run_command", "submit_patch", "get_status", "read_file", "edit_file", "write_file",
+    "get_code_neighbors", "search_similar_code", "get_code_subgraph",
+})
+AGENT_CLASSES = frozenset({"LlmAgent", "SequentialAgent", "ParallelAgent", "LoopAgent"})
+DEFAULT_AGENT_CLASS = "LlmAgent"
+# Session-state keys the harness sets. `hints` only exists when hints_text is non-empty (never in the public set).
+STATE_KEYS_ALWAYS = frozenset({"problem_description"})
+STATE_KEYS_SOMETIMES = frozenset({"hints"})
+FORBIDDEN_GEN_FIELDS = frozenset({"tools", "system_instruction", "http_options", "safety_settings", "response_schema"})
+EVAL_KEYS = frozenset({"timeout_seconds", "max_tool_calls", "max_time_minutes", "max_turns",
+                       "verification_timeout_seconds"})
+ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
+SKILL_FILE = "SKILL.md"
+LOOP_MAX_ITERATIONS = 500
+
+# warning thresholds
+INSTRUCTION_WARN_TOKENS = 8_000          # instructions are resent every turn
+CHARS_PER_TOKEN = 4                      # rough estimate
+MAX_OUTPUT_WARN_TOKENS = 16_384          # above this, little room is left for the prompt in a 32k window
+MIN_TIMEOUT_SECONDS = 240                # timeout_seconds also bounds the scoring pytest run
+HIDDEN_TASKS_ESTIMATE = 120
+TOTAL_BUDGET_HOURS = 12
+
+# ---- run analysis (analyze_run.py) -------------------------------------------------------------------------------
+EDIT_TOOLS = frozenset({"edit_file", "write_file"})
+# A tool call matching any of these touched the answers or the host: the task must not count.
+LEAK_PATTERNS = (r"tasks\.jsonl", r"/kaggle/input", r"test_patch", r"gold", r"/Users/", r"\.\./\.\./", r"snapshots/",
+                 r"(?<!/workspace/)[\w/.-]*\.patch\b")
+SHELL_EDIT_PATTERN = r"sed -i|>\s*/workspace|apply"
+EXISTING_TESTS_PATTERN = r"pytest\s+\S*tests?/"
+EXCERPT_CHARS = 300
+OBSERVATION_KEYS = ("status", "exit_code", "error", "stdout", "stderr", "content", "patch_size", "files_changed")
+
+# ---- Kaggle dataset upload (upload_dataset.py) -------------------------------------------------------------------
+DATASET_TITLE = "Gemma4 Coding Agent Dec2026"
+DATASET_SUBTITLE = "Private agent configs for the Gemma 4 Developer Agent competition"
+DATASET_LICENSE = "Apache 2.0"
+DATASET_FOLDER = "submission"

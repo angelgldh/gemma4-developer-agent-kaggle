@@ -1,0 +1,31 @@
+[project]
+name = "gemma4-agent-lab"
+version = "0.1.0"
+description = "Helper code for the Gemma 4 Developer Agent competition: bundle packaging, run analysis, local eval harness"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+
+# Packages live in src/ and are installed editable into BOTH venvs:
+#   .venv                    -> common, utils        (plain Python; never imports swegemma or docker)
+#   data/local_eval/venv     -> common, local_eval   (harness: swegemma, docker, litellm)
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["common*", "utils*", "local_eval*"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "E741"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["docker: needs the Colima Docker daemon and the sandbox image (skipped unless -m docker)"]
+addopts = "-m 'not docker' -q"

@@ -1,9 +1,9 @@
-"""Validate the submission folder and build submission.zip.
+"""Validate an agent bundle (submission/ or an experiment variant) and build submission.zip.
 
 Checks mirror the documented harness rules (data/HARNESS_README.md §2) plus gotchas found during EDA:
 - exactly one root config (agent.yaml / agent.yml / root_agent.yaml / root_agent.yml)
 - allowed file extensions only, no symlinks, no hidden files, total size < 3 GiB
-- every YAML parses; `!include` paths are relative, resolve inside the submission, depth <= 10, no cycles
+- every YAML parses; `!include` paths are relative, resolve inside the bundle, depth <= 10, no cycles
   (the official sample uses `../prompts/...` from sub_agents/, so `..` is fine while it stays inside)
 - one base model across all agents, from the allowed list; adapters referenced actually exist
 - tool names are known harness tools; agent_tool / sub_agent config paths exist
@@ -11,9 +11,10 @@ Checks mirror the documented harness rules (data/HARNESS_README.md §2) plus got
 - instructions contain no `{name}` placeholders except known session-state keys
 - eval_config.yaml uses known keys
 
-Usage:
-    python src/utils/package.py                 # validate + build ./submission.zip
-    python src/utils/package.py --check-only    # validate only
+Usage (.venv):
+    python src/utils/package.py                                  # validate submission/ + build ./submission.zip
+    python src/utils/package.py --check-only                     # validate only
+    python src/utils/package.py --check-only --src experiments/variants/v3a
     python src/utils/package.py --src submission --out submission.zip
 """
 
@@ -23,36 +24,19 @@ import argparse
 import re
 import sys
 import zipfile
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-
-ROOT_CONFIG_NAMES = ("agent.yaml", "agent.yml", "root_agent.yaml", "root_agent.yml")
-ALLOWED_EXTENSIONS = {".yaml", ".yml", ".md", ".txt", ".py", ".json", ".safetensors"}
-MAX_TOTAL_BYTES = 3 * 1024**3
-MAX_INCLUDE_DEPTH = 10
-ALLOWED_MODELS = {
-    "gemma-4-31b-it-qat-w4a16-ct",
-    "gemma-4-12b-it-qat-w4a16-ct",
-    "gemma-4-e4b-it-qat-w4a16-ct",
-    "gemma-4-e2b-it-qat-w4a16-ct",
-}
-KNOWN_TOOLS = {
-    "run_command", "submit_patch", "get_status", "read_file", "edit_file", "write_file",
-    "get_code_neighbors", "search_similar_code", "get_code_subgraph",
-}
-AGENT_CLASSES = {"LlmAgent", "SequentialAgent", "ParallelAgent", "LoopAgent"}
-# Session-state keys the harness sets. `hints` only exists when hints_text is non-empty (never in the public set).
-STATE_KEYS_ALWAYS = {"problem_description"}
-STATE_KEYS_SOMETIMES = {"hints"}
-FORBIDDEN_GEN_FIELDS = {"tools", "system_instruction", "http_options", "safety_settings", "response_schema"}
-EVAL_KEYS = {"timeout_seconds", "max_tool_calls", "max_time_minutes", "max_turns", "verification_timeout_seconds"}
-TOKEN_LIMIT = 32_768
+from common.constants import ALLOWED_MODELS, REPO_ROOT, SUBMISSION_DIR, TOKEN_LIMIT
+from common.repo_utils import eval_section, find_eval_config
+from utils import constants as C
 
 
 class Report:
+    """Errors (block the zip) and warnings (printed) collected during validation."""
+
     def __init__(self) -> None:
         self.errors: list[str] = []
         self.warnings: list[str] = []
@@ -64,245 +48,248 @@ class Report:
         self.warnings.append(msg)
 
 
-# ---------------------------------------------------------------- YAML with sandboxed !include
+@dataclass
+class ValidationResult:
+    report: Report
+    files: list[Path] = field(default_factory=list)
+    info: dict = field(default_factory=dict)
+
 
 class _IncludeLoader(yaml.SafeLoader):
     pass
 
 
-def load_yaml(path: Path, root: Path, report: Report, stack: tuple[Path, ...] = ()) -> object:
-    """Load a YAML file, resolving `!include` relative to the including file, with the harness's restrictions."""
-    if len(stack) > MAX_INCLUDE_DEPTH:
-        report.error(f"{path.relative_to(root)}: !include depth exceeds {MAX_INCLUDE_DEPTH}")
-        return None
-    if path in stack:
-        report.error(f"{path.relative_to(root)}: !include cycle")
-        return None
+class BundleValidator:
+    """Validates one bundle folder. `validate()` returns the report, the files to package and summary info."""
 
-    def include(loader: yaml.Loader, node: yaml.Node) -> object:
-        rel = loader.construct_scalar(node)
-        if not rel or "\x00" in rel or Path(rel).is_absolute():
-            report.error(f"{path.relative_to(root)}: forbidden !include path {rel!r}")
+    def __init__(self, root: Path) -> None:
+        self.root = Path(root).resolve()
+        self.report = Report()
+        self.models: set[str] = set()
+        self._seen: set[Path] = set()
+
+    # ---- public ---------------------------------------------------------------------------------------------------
+    def validate(self) -> ValidationResult:
+        roots = [self.root / n for n in C.ROOT_CONFIG_NAMES if (self.root / n).is_file()]
+        if len(roots) != 1:
+            self.report.error(f"expected exactly one root config, found {[p.name for p in roots]}")
+            return ValidationResult(self.report)
+        files = self._check_files()
+        self._check_agent(self.load_yaml(roots[0]), roots[0], is_root=True)
+        if len(self.models) > 1:
+            self.report.error(f"all agents must share one base model, found {sorted(self.models)}")
+        evals = self._check_eval_config()
+        return ValidationResult(self.report, files,
+                                {"models": self.models, "eval": evals, "root_config": roots[0].name})
+
+    # ---- YAML with sandboxed !include ---------------------------------------------------------------------------
+    def load_yaml(self, path: Path, stack: tuple[Path, ...] = ()) -> object:
+        """Load a YAML file, resolving `!include` relative to the including file, with the harness's restrictions."""
+        rel_path = path.relative_to(self.root)
+        if len(stack) > C.MAX_INCLUDE_DEPTH:
+            self.report.error(f"{rel_path}: !include depth exceeds {C.MAX_INCLUDE_DEPTH}")
             return None
-        target = (path.parent / rel)
-        if target.is_symlink() or not target.resolve().is_relative_to(root.resolve()):
-            report.error(f"{path.relative_to(root)}: !include escapes the submission: {rel!r}")
+        if path in stack:
+            self.report.error(f"{rel_path}: !include cycle")
             return None
-        if not target.is_file():
-            report.error(f"{path.relative_to(root)}: !include target missing: {rel!r}")
+
+        def include(loader: yaml.Loader, node: yaml.Node) -> object:
+            rel = loader.construct_scalar(node)
+            if not rel or "\x00" in rel or Path(rel).is_absolute():
+                self.report.error(f"{rel_path}: forbidden !include path {rel!r}")
+                return None
+            target = path.parent / rel
+            if target.is_symlink() or not target.resolve().is_relative_to(self.root):
+                self.report.error(f"{rel_path}: !include escapes the submission: {rel!r}")
+                return None
+            if not target.is_file():
+                self.report.error(f"{rel_path}: !include target missing: {rel!r}")
+                return None
+            if target.suffix in C.INCLUDE_TEXT_SUFFIXES:
+                return target.read_text(encoding="utf-8")
+            if target.suffix in C.INCLUDE_YAML_SUFFIXES:
+                return self.load_yaml(target.resolve(), stack + (path,))
+            self.report.error(f"{rel_path}: !include must target .md/.txt/.yaml/.yml: {rel!r}")
             return None
-        if target.suffix in (".md", ".txt"):
-            return target.read_text(encoding="utf-8")
-        if target.suffix in (".yaml", ".yml"):
-            return load_yaml(target, root, report, stack + (path,))
-        report.error(f"{path.relative_to(root)}: !include must target .md/.txt/.yaml/.yml: {rel!r}")
-        return None
 
-    loader_cls = type("L", (_IncludeLoader,), {})
-    loader_cls.add_constructor("!include", include)
-    try:
-        return yaml.load(path.read_text(encoding="utf-8"), Loader=loader_cls)
-    except yaml.YAMLError as exc:
-        report.error(f"{path.relative_to(root)}: YAML parse error: {exc}")
-        return None
+        loader_cls = type("L", (_IncludeLoader,), {})
+        loader_cls.add_constructor("!include", include)
+        try:
+            return yaml.load(path.read_text(encoding="utf-8"), Loader=loader_cls)  # noqa: S506 (SafeLoader subclass)
+        except yaml.YAMLError as exc:
+            self.report.error(f"{rel_path}: YAML parse error: {exc}")
+            return None
 
+    # ---- checks ---------------------------------------------------------------------------------------------------
+    def _check_files(self) -> list[Path]:
+        files: list[Path] = []
+        total = 0
+        for p in sorted(self.root.rglob("*")):
+            rel = p.relative_to(self.root)
+            if p.is_symlink():
+                self.report.error(f"symlink not allowed: {rel}")
+                continue
+            if any(part.startswith(".") for part in rel.parts):
+                self.report.warn(f"hidden file skipped (not packaged): {rel}")
+                continue
+            if p.is_dir():
+                continue
+            if p.suffix not in C.ALLOWED_EXTENSIONS:
+                self.report.error(f"disallowed file type: {rel}")
+                continue
+            total += p.stat().st_size
+            files.append(p)
+        if total >= C.MAX_TOTAL_BYTES:
+            self.report.error(f"total size {total / 1024**3:.2f} GiB exceeds 3 GiB")
+        return files
 
-# ---------------------------------------------------------------- checks
+    def _check_instruction(self, text: str, where: str) -> None:
+        for name in re.findall(r"\{+([^{}]*)\}+", text):
+            key = name.strip().removesuffix("?")
+            optional = name.strip().endswith("?")
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+                continue  # ADK leaves non-identifier braces alone
+            if key in C.STATE_KEYS_ALWAYS or optional:
+                continue
+            if key in C.STATE_KEYS_SOMETIMES:
+                self.report.error(f"{where}: {{{key}}} is only set for some tasks; use {{{key}?}} or remove it")
+            else:
+                self.report.error(f"{where}: unknown state placeholder {{{key}}} (ADK will fail); remove the braces")
+        tokens = len(text) // C.CHARS_PER_TOKEN
+        if tokens > C.INSTRUCTION_WARN_TOKENS:
+            self.report.warn(f"{where}: instruction is ~{tokens} tokens; it is resent every turn")
 
-def check_files(root: Path, report: Report) -> list[Path]:
-    files: list[Path] = []
-    total = 0
-    for p in sorted(root.rglob("*")):
-        rel = p.relative_to(root)
-        if p.is_symlink():
-            report.error(f"symlink not allowed: {rel}")
-            continue
-        if any(part.startswith(".") for part in rel.parts):
-            report.warn(f"hidden file skipped (not packaged): {rel}")
-            continue
-        if p.is_dir():
-            continue
-        if p.suffix not in ALLOWED_EXTENSIONS:
-            report.error(f"disallowed file type: {rel}")
-            continue
-        total += p.stat().st_size
-        files.append(p)
-    if total >= MAX_TOTAL_BYTES:
-        report.error(f"total size {total / 1024**3:.2f} GiB exceeds 3 GiB")
-    return files
+    def _check_generation(self, cfg: object, where: str) -> None:
+        if cfg is None:
+            return
+        if not isinstance(cfg, dict):
+            self.report.error(f"{where}: generate_content_config must be a mapping")
+            return
+        for f in sorted(C.FORBIDDEN_GEN_FIELDS & cfg.keys()):
+            self.report.error(f"{where}: forbidden generate_content_config field {f!r}")
+        mot = cfg.get("max_output_tokens")
+        if mot is not None and not (1 <= int(mot) <= TOKEN_LIMIT):
+            self.report.error(f"{where}: max_output_tokens {mot} outside 1..{TOKEN_LIMIT}")
+        if mot is not None and int(mot) > C.MAX_OUTPUT_WARN_TOKENS:
+            self.report.warn(f"{where}: max_output_tokens {mot} leaves little room for the prompt in a 32k window")
+        tc = cfg.get("thinking_config") or {}
+        tb = tc.get("thinking_budget")
+        if tb is not None and not (0 <= int(tb) <= TOKEN_LIMIT):
+            self.report.error(f"{where}: thinking_budget {tb} outside 0..{TOKEN_LIMIT}")
+        if tb is not None and mot is not None and int(tb) >= int(mot):
+            self.report.warn(f"{where}: thinking_budget >= max_output_tokens; a long thought can cut off the tool call")
+        if "thinking_level" in tc:
+            self.report.warn(f"{where}: thinking_level is dropped on vLLM's /v1 endpoint; prefer thinking_budget")
 
+    def _check_agent(self, cfg: object, path: Path, is_root: bool = False) -> None:
+        where = str(path.relative_to(self.root))
+        if path in self._seen:
+            return
+        self._seen.add(path)
+        if not isinstance(cfg, dict):
+            self.report.error(f"{where}: agent config must be a mapping")
+            return
+        cls = cfg.get("agent_class", C.DEFAULT_AGENT_CLASS)
+        if cls not in C.AGENT_CLASSES:
+            self.report.error(f"{where}: unknown agent_class {cls!r}")
+        if not cfg.get("name"):
+            self.report.error(f"{where}: missing 'name'")
+        if cls == C.DEFAULT_AGENT_CLASS:
+            self._check_llm_agent(cfg, path, where, is_root)
+        for sub in cfg.get("sub_agents") or []:
+            if isinstance(sub, dict) and "config_path" in sub:
+                self._check_sub_config(sub["config_path"], path)
+            elif isinstance(sub, dict):
+                self._check_agent(sub, path)
+        if cls == "LoopAgent":
+            mi = cfg.get("max_iterations", C.LOOP_MAX_ITERATIONS)
+            if not (1 <= int(mi) <= C.LOOP_MAX_ITERATIONS):
+                self.report.error(f"{where}: max_iterations {mi} outside 1..{C.LOOP_MAX_ITERATIONS}")
 
-def check_instruction(text: str, where: str, report: Report) -> None:
-    for name in re.findall(r"\{+([^{}]*)\}+", text):
-        key = name.strip().removesuffix("?")
-        optional = name.strip().endswith("?")
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
-            continue  # ADK leaves non-identifier braces alone
-        if key in STATE_KEYS_ALWAYS or optional:
-            continue
-        if key in STATE_KEYS_SOMETIMES:
-            report.error(f"{where}: {{{key}}} is only set for some tasks; use {{{key}?}} or remove it")
-        else:
-            report.error(f"{where}: unknown state placeholder {{{key}}} (ADK will fail); remove the braces")
-    tokens = len(text) // 4
-    if tokens > 8000:
-        report.warn(f"{where}: instruction is ~{tokens} tokens; it is resent every turn")
-
-
-def check_generation(cfg: object, where: str, report: Report) -> None:
-    if cfg is None:
-        return
-    if not isinstance(cfg, dict):
-        report.error(f"{where}: generate_content_config must be a mapping")
-        return
-    for f in FORBIDDEN_GEN_FIELDS & cfg.keys():
-        report.error(f"{where}: forbidden generate_content_config field {f!r}")
-    mot = cfg.get("max_output_tokens")
-    if mot is not None and not (1 <= int(mot) <= TOKEN_LIMIT):
-        report.error(f"{where}: max_output_tokens {mot} outside 1..{TOKEN_LIMIT}")
-    if mot is not None and int(mot) > 16_384:
-        report.warn(f"{where}: max_output_tokens {mot} leaves little room for the prompt in a 32k window")
-    tc = cfg.get("thinking_config") or {}
-    tb = tc.get("thinking_budget")
-    if tb is not None and not (0 <= int(tb) <= TOKEN_LIMIT):
-        report.error(f"{where}: thinking_budget {tb} outside 0..{TOKEN_LIMIT}")
-    if tb is not None and mot is not None and int(tb) >= int(mot):
-        report.warn(f"{where}: thinking_budget >= max_output_tokens; a long thought can cut off the tool call")
-    if "thinking_level" in tc:
-        report.warn(f"{where}: thinking_level is dropped on vLLM's /v1 endpoint; prefer thinking_budget")
-
-
-def check_agent(cfg: object, path: Path, root: Path, report: Report, models: set[str], seen: set[Path],
-                is_root: bool = False) -> None:
-    where = str(path.relative_to(root))
-    if path in seen:
-        return
-    seen.add(path)
-    if not isinstance(cfg, dict):
-        report.error(f"{where}: agent config must be a mapping")
-        return
-    cls = cfg.get("agent_class", "LlmAgent")
-    if cls not in AGENT_CLASSES:
-        report.error(f"{where}: unknown agent_class {cls!r}")
-    if not cfg.get("name"):
-        report.error(f"{where}: missing 'name'")
-
-    if cls == "LlmAgent":
+    def _check_llm_agent(self, cfg: dict, path: Path, where: str, is_root: bool) -> None:
         model = cfg.get("model")
         if not model:
-            report.error(f"{where}: missing 'model'")
+            self.report.error(f"{where}: missing 'model'")
         else:
-            models.add(model)
+            self.models.add(model)
             if model not in ALLOWED_MODELS:
-                report.error(f"{where}: model {model!r} not in the allowed list")
+                self.report.error(f"{where}: model {model!r} not in the allowed list")
         adapter = cfg.get("adapter")
         if adapter:
-            adir = root / "adapters" / adapter
-            if not (adir / "adapter_config.json").is_file() or not (adir / "adapter_model.safetensors").is_file():
-                report.error(f"{where}: adapter {adapter!r} missing adapter_config.json / adapter_model.safetensors")
+            adir = self.root / "adapters" / adapter
+            if not all((adir / f).is_file() for f in C.ADAPTER_FILES):
+                self.report.error(f"{where}: adapter {adapter!r} missing {' / '.join(C.ADAPTER_FILES)}")
         instr = cfg.get("instruction")
         if isinstance(instr, str):
-            check_instruction(instr, where, report)
+            self._check_instruction(instr, where)
         elif instr is None:
-            report.warn(f"{where}: no instruction")
-        check_generation(cfg.get("generate_content_config"), where, report)
+            self.report.warn(f"{where}: no instruction")
+        self._check_generation(cfg.get("generate_content_config"), where)
 
-        tools = cfg.get("tools") or []
         names = []
-        for t in tools:
+        for t in cfg.get("tools") or []:
             if isinstance(t, str):
                 names.append(t)
-                if t not in KNOWN_TOOLS:
-                    report.error(f"{where}: unknown tool {t!r}")
+                if t not in C.KNOWN_TOOLS:
+                    self.report.error(f"{where}: unknown tool {t!r}")
             elif isinstance(t, dict) and "agent_tool" in t:
-                sub = (t["agent_tool"] or {}).get("config_path")
-                check_sub_config(sub, path, root, report, models, seen)
+                self._check_sub_config((t["agent_tool"] or {}).get("config_path"), path)
             elif isinstance(t, dict):
-                check_agent(t, path, root, report, models, seen)  # inline agent
+                self._check_agent(t, path)  # inline agent
         if is_root and "submit_patch" not in names:
-            report.warn(f"{where}: no submit_patch tool (harness will still capture the working-tree diff)")
+            self.report.warn(f"{where}: no submit_patch tool (harness will still capture the working-tree diff)")
         if "search_similar_code" in names:
-            report.warn(f"{where}: search_similar_code can return >100k chars and overflow the context")
-        if cfg.get("skills"):
-            for s in cfg["skills"]:
-                if not (root / s / "SKILL.md").is_file():
-                    report.error(f"{where}: skill {s!r} has no SKILL.md")
+            self.report.warn(f"{where}: search_similar_code can return >100k chars and overflow the context")
+        for s in cfg.get("skills") or []:
+            if not (self.root / s / C.SKILL_FILE).is_file():
+                self.report.error(f"{where}: skill {s!r} has no {C.SKILL_FILE}")
 
-    for sub in cfg.get("sub_agents") or []:
-        if isinstance(sub, dict) and "config_path" in sub:
-            check_sub_config(sub["config_path"], path, root, report, models, seen)
-        elif isinstance(sub, dict):
-            check_agent(sub, path, root, report, models, seen)
+    def _check_sub_config(self, rel: str | None, parent: Path) -> None:
+        where = str(parent.relative_to(self.root))
+        if not rel:
+            self.report.error(f"{where}: agent reference without config_path")
+            return
+        if Path(rel).is_absolute() or not (parent.parent / rel).resolve().is_relative_to(self.root):
+            self.report.error(f"{where}: config_path escapes the submission: {rel!r}")
+            return
+        target = (parent.parent / rel).resolve()
+        if not target.is_file():
+            target = (self.root / rel).resolve()  # some configs give paths relative to the bundle root
+        if not target.is_file():
+            self.report.error(f"{where}: config_path not found: {rel!r}")
+            return
+        self._check_agent(self.load_yaml(target), target)
 
-    if cls == "LoopAgent":
-        mi = cfg.get("max_iterations", 500)
-        if not (1 <= int(mi) <= 500):
-            report.error(f"{where}: max_iterations {mi} outside 1..500")
-
-
-def check_sub_config(rel: str | None, parent: Path, root: Path, report: Report, models: set[str], seen: set[Path]) -> None:
-    where = str(parent.relative_to(root))
-    if not rel:
-        report.error(f"{where}: agent reference without config_path")
-        return
-    if Path(rel).is_absolute() or not (parent.parent / rel).resolve().is_relative_to(root.resolve()):
-        report.error(f"{where}: config_path escapes the submission: {rel!r}")
-        return
-    target = (parent.parent / rel).resolve()
-    if not target.is_file():
-        # some configs give paths relative to the submission root
-        target = (root / rel).resolve()
-    if not target.is_file():
-        report.error(f"{where}: config_path not found: {rel!r}")
-        return
-    check_agent(load_yaml(target, root, report), target, root, report, models, seen)
-
-
-def check_eval_config(root: Path, report: Report) -> dict:
-    cfgs = [root / n for n in ("eval_config.yaml", "eval_config.yml") if (root / n).is_file()]
-    if not cfgs:
-        report.warn("no eval_config.yaml: harness defaults apply (60 min/task would overrun 12 h)")
-        return {}
-    data = load_yaml(cfgs[0], root, report) or {}
-    section = data.get("evaluation", data) if isinstance(data, dict) else {}
-    for k in set(section) - EVAL_KEYS:
-        report.warn(f"eval_config: unknown key {k!r}")
-    t = section.get("timeout_seconds")
-    if t is not None and int(t) < 240:
-        report.warn(f"eval_config: timeout_seconds={t} also bounds the scoring pytest run; < 240 s can fail correct patches")
-    m = section.get("max_time_minutes")
-    if m is not None and float(m) * 120 > 12 * 60:
-        report.warn(f"eval_config: max_time_minutes={m} x ~120 tasks = {float(m) * 2:.0f} h if every task used its cap (limit 12 h)")
-    return section
-
-
-# ---------------------------------------------------------------- main
-
-def validate(root: Path) -> tuple[Report, list[Path], dict]:
-    report = Report()
-    roots = [root / n for n in ROOT_CONFIG_NAMES if (root / n).is_file()]
-    if len(roots) != 1:
-        report.error(f"expected exactly one root config, found {[p.name for p in roots]}")
-        return report, [], {}
-    files = check_files(root, report)
-    models: set[str] = set()
-    check_agent(load_yaml(roots[0], root, report), roots[0], root, report, models, set(), is_root=True)
-    if len(models) > 1:
-        report.error(f"all agents must share one base model, found {sorted(models)}")
-    evals = check_eval_config(root, report)
-    return report, files, {"models": models, "eval": evals, "root_config": roots[0].name}
+    def _check_eval_config(self) -> dict:
+        path = find_eval_config(self.root)
+        if path is None:
+            self.report.warn("no eval_config.yaml: harness defaults apply (60 min/task would overrun 12 h)")
+            return {}
+        section = eval_section(self.load_yaml(path))
+        for k in sorted(set(section) - C.EVAL_KEYS):
+            self.report.warn(f"eval_config: unknown key {k!r}")
+        t = section.get("timeout_seconds")
+        if t is not None and int(t) < C.MIN_TIMEOUT_SECONDS:
+            self.report.warn(f"eval_config: timeout_seconds={t} also bounds the scoring pytest run; "
+                             f"< {C.MIN_TIMEOUT_SECONDS} s can fail correct patches")
+        m = section.get("max_time_minutes")
+        if m is not None and float(m) * C.HIDDEN_TASKS_ESTIMATE > C.TOTAL_BUDGET_HOURS * 60:
+            hours = float(m) * C.HIDDEN_TASKS_ESTIMATE / 60
+            self.report.warn(f"eval_config: max_time_minutes={m} x ~{C.HIDDEN_TASKS_ESTIMATE} tasks = {hours:.0f} h "
+                             f"if every task used its cap (limit {C.TOTAL_BUDGET_HOURS} h)")
+        return section
 
 
 def build_zip(root: Path, files: list[Path], out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in files:  # files only, no directory entries, paths relative to the submission root
+        for f in files:  # files only, no directory entries, paths relative to the bundle root
             z.write(f, f.relative_to(root).as_posix())
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--src", default=str(REPO_ROOT / "submission"), help="submission folder")
+    ap.add_argument("--src", default=str(SUBMISSION_DIR), help="bundle folder")
     ap.add_argument("--out", default=str(REPO_ROOT / "submission.zip"), help="zip to write")
     ap.add_argument("--check-only", action="store_true", help="validate without building the zip")
     args = ap.parse_args()
@@ -312,7 +299,8 @@ def main() -> int:
         print(f"error: {root} is not a directory")
         return 2
 
-    report, files, info = validate(root)
+    result = BundleValidator(root).validate()
+    report, files, info = result.report, result.files, result.info
     print(f"Submission: {root}")
     if info:
         print(f"  root config : {info['root_config']}")

@@ -1,0 +1,36 @@
+"""Repo-wide constants: paths, competition identifiers, model and token limits, bundle/run file names.
+
+Shared by `utils` (.venv) and `local_eval` (harness venv). Package-specific values live in
+`utils/constants.py` and `local_eval/constants.py`; nothing else should hardcode these.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+# ---- paths -----------------------------------------------------------------------------------------------------
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = REPO_ROOT / "data"                       # gitignored: competition data and every run output
+SUBMISSION_DIR = REPO_ROOT / "submission"           # the active agent bundle
+
+PUBLIC_TASKS_FILE = DATA_DIR / "tasks.jsonl"        # the 129 public dev tasks (contain the answers: never agent-visible)
+PUBLIC_SNAPSHOTS_DIR = DATA_DIR / "snapshots"
+GRAPHS_DIR = DATA_DIR / "graphs"
+EMBEDDINGS_DIR = DATA_DIR / "embeddings"
+COMPETITION_WHEELS_DIR = DATA_DIR / "wheels"
+
+# ---- bundle and run file names ---------------------------------------------------------------------------------
+EVAL_CONFIG_NAMES = ("eval_config.yaml", "eval_config.yml")
+KAGGLE_DEBUG_SUBDIR = "debug_out"                   # Kaggle debug runs nest summary.csv + patches/ here
+
+# ---- competition -------------------------------------------------------------------------------------------------
+KAGGLE_OWNER = "angelgldh"
+SUBMISSION_DATASET_SLUG = "gemma4-coding-agent-dec2026"
+
+ALLOWED_MODELS = frozenset({
+    "gemma-4-31b-it-qat-w4a16-ct",
+    "gemma-4-12b-it-qat-w4a16-ct",
+    "gemma-4-e4b-it-qat-w4a16-ct",
+    "gemma-4-e2b-it-qat-w4a16-ct",
+})
+TOKEN_LIMIT = 32_768                                # vLLM max model length: prompt + max_output_tokens must fit

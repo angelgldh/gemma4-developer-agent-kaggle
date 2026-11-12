@@ -35,8 +35,11 @@ done
 step "Harness venv (Python 3.12)"
 uv python install 3.12 >/dev/null
 [ -x "$LE/venv/bin/python" ] || uv venv "$LE/venv" --python 3.12 -q
-uv pip install -q --python "$LE/venv/bin/python" "$LE"/wheels/*.whl litellm docker
-"$LE/venv/bin/python" -c "import swegemma, adk_submission, docker; print('harness ok')"
+uv pip install -q --python "$LE/venv/bin/python" "$LE"/wheels/*.whl litellm docker pytest
+uv pip install -q --python "$LE/venv/bin/python" -e "$ROOT"            # our packages: common, local_eval
+[ -x "$ROOT/.venv/bin/python" ] && uv pip install -q --python "$ROOT/.venv/bin/python" -e "$ROOT" pytest ruff
+git -C "$ROOT" config core.hooksPath .githooks                          # pre-commit: no data/ or secrets
+"$LE/venv/bin/python" -c "import swegemma, adk_submission, docker, local_eval; print('harness ok')"
 
 step "Extra test wheels (zbigniewkirchner/gemma-4-agent-local-eval-wheels)"
 [ -f "$LE/zk_wheels/gold_patch_check.csv" ] || "$KAGGLE" datasets download zbigniewkirchner/gemma-4-agent-local-eval-wheels -p "$LE/zk_wheels" --unzip -q

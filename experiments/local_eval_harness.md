@@ -89,23 +89,52 @@ no-op fails), all agreeing with Zbigniew's list.
 - `experiments/task_sets/dev12.txt`: 12 calibrated tasks, stratified repo x difficulty, seed 0, statements >= 150
   chars (`make_task_set.py --calibration full_v1 --n 12`).
 
-## Baseline `v1_e4b_dev12_r1` (2026-11-12, ~95 min)
+## Runs
 
-- v1 prompt, E4B, 12-min cap, 28 calls: resolved 1/12 (fastapi_14463). Mean 12.4 calls, 7.5 min per task. No leaks.
-- Main finding: the v1 test command (`pytest ... > /tmp/out.txt 2>&1; tail ...`) always returns exit 0, so the agent
-  thinks its patch is fine; 4 rich patches broke 12-63 existing tests. See the tracker's learnings for the rest.
-
-## v2 `v2_e4b_dev12_r1` (2026-11-12, ~100 min)
-
-- Prompt fix (visible pytest exit code): 2/12 (+requests_6592, no losses). Patches that reached the test step stopped
-  breaking existing tests. 5 timeouts from long/no-tool-call turns and re-reading after compaction. Details in the tracker.
+Results and learnings of every local and re-graded run are in `experiments/submissions_tracker.md` (one place only).
 
 ## Re-grading Kaggle runs (`grade_patches.py`)
 
 - `src/local_eval/grade_patches.py <run>` grades another run's patches (Kaggle debug layout or local) in the calibrated
   sandbox and writes `<run>/regraded/summary.csv` (works with `analyze_run.py --compare`).
-- v1-31B debug run (2026-11-11): Kaggle notebook said 1/8; re-graded **5/7 calibrated**. The notebook's grading is not
-  usable; always re-grade locally. 31B is much stronger than E4B (E4B v1: 1/12 on dev12).
+- The Kaggle debug notebook's own grading under-counts (v1-31B: 1/8 there, 5/7 here; v2-31B: 2/12 there, 6/12 here):
+  always re-grade locally.
+
+## Code structure (refactor 2026-11-12)
+
+- `session.py` `HarnessSession`: the only harness setup (Docker, `sandbox_patches.apply()`, EvalConfig, Evaluator,
+  offline network, per-task wheel sets); `grade(task, patch)` and `run_agent(task, i, n)`. Used by all entry scripts.
+- `task_source.py` `TaskSource` + `WheelPolicy`: tasks file, snapshots, wheel rules, calibration name, held-out flag.
+  Sources are registered in `SOURCES`; scripts take `--source`.
+- `wheelsets.py` `WheelSetBuilder(source)`; `run_recorder.py` `RunRecorder` (run folder, run_info.json, summary.csv).
+- `sandbox_patches.py`: the only harness patches; `self_check()` verifies the patched symbols (run by `src/check.sh`).
+- Behaviour check after the refactor: analysis output identical on v1/v2 runs, all 127 buildable wheel-set
+  manifests identical, dev12 regenerated identically, Docker golden runs (see below).
+
+## Focused reviews (2026-11-12)
+
+**Fidelity: does local grading match the scorer?**
+- Same as scorer: competition Dockerfile (Python 3.13, base packages, `imp`/`telnetlib` shims), linux/amd64,
+  harness `verify_task`, 4 GB / 2 CPU containers, agent loop and tools, ADK cache/compaction settings of the official
+  notebook. Gold patches pass on 125/129 here and on the same tasks in Zbigniew's independent scorer-like sandbox.
+- Deliberate deviations (all recorded in run_info.json): (1) curated per-task wheel sets instead of unpacking every
+  wheel (the scorer's environment for hidden tasks is unknown; ours makes reference fixes pass, which is what a correct
+  environment must do); (2) internal Docker network instead of `network_mode=none` (only changes connect-timeout tests);
+  (3) pytest pinned to 8.4.2; (4) grading-only runs use a 300 s test timeout (agent runs use the bundle's
+  `timeout_seconds`, 240 s in v2); (5) local agent runs use a 12-min cap (scorer: the bundle's 7 min) and E4B on Ollama
+  (scorer: 31B on vLLM; Ollama may not honour `thinking_budget`, Phase 3 check F).
+- Consequence: local resolve rates are comparable between local runs, not to the leaderboard.
+
+**Leakage: can the agent see answers?**
+- The agent works only inside its container: `/workspace` = the task snapshot, `/wheels` = its wheel set. The host's
+  `data/tasks.jsonl` (patch + test_patch) is never mounted or copied. Graph/embedding tools read base-commit code only.
+- Snapshot git history: re-exported (`main` + `export_ref`), HEAD = the working tree, ends before the task's PR.
+  Sampled 7 tasks across all 4 repos (rich_3905, fastapi_14463, requests_6592, httpx_3672, rich_3675, fastapi_15800,
+  requests_7505): no commit mentions the task's own PR number. `git log -S` in the prompt is therefore safe.
+- `analyze_run.py` flags any tool call touching tasks.jsonl, /kaggle/input, test_patch, gold, host paths, `../../`,
+  snapshots/ or *.patch outside /workspace; 0 hits in all local and Kaggle runs so far.
+- Residual risk: public tasks are merged PRs, so the model may have seen the fix in pre-training (more likely for
+  older tasks). Not detectable from traces; another reason OOD-45 (post-release) is the held-out check.
 
 ## Using it in the iteration cycle
 
@@ -113,11 +142,13 @@ no-op fails), all agreeing with Zbigniew's list.
 4. `analyze_run.py` compare: wins/losses per task, behaviour metrics, failure labels → 5. decide, log in the ledger,
 promote to `submission/` and confirm on Kaggle (31B) / leaderboard.
 
-Caveats: local results are E4B, not 31B; temperature 1.0 means runs vary, so the first experiment is A vs A to
-measure noise.
+Caveats: local results are E4B, not 31B (31B solves ~3x more of dev12). Temperature 1.0 means runs vary; decisions
+use the agreed rule: judge a change mainly by the behaviour it targets, count solve rate only at >= +3 net tasks on
+dev24. Experiment bundles live in `experiments/variants/<name>/` (see CLAUDE.md architecture rules).
 
 ## Risks
 
-- Memory (model ~7-8 GB + VM 5 GB + macOS); `colima stop` when not evaluating.
+- Memory (model ~7-8 GB + VM 5 GB + macOS) on a 16 GB Mac: with Chrome/VS Code/Spotify open the Mac swaps
+  (2026-11-12: 12 GB swap, grading 20 min/task instead of 20 s). Close other apps for runs; `colima stop` when idle.
 - Rosetta speed for test runs (fallback: native arm64 image + arm64 wheel set).
 - Mac quirks in the harness Docker path; tasks that still fail the reference check (adopt Zbigniew's per-task fixes).

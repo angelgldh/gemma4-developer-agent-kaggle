@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Refuse commits that would leak competition data, model files or secrets (see .claude/CLAUDE.md "Hard rules").
+# Enabled with:  git config core.hooksPath .githooks
+set -euo pipefail
+fail=0
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+# 1. paths: competition data, run outputs, weights, archives, wheels, zips, env files
+bad_paths=$(echo "$staged" | grep -E '^data/|\.(safetensors|tgz|tar|tar\.gz|whl|zip|bin|pt|gguf)$|(^|/)\.env$|kaggle\.json$' || true)
+if [ -n "$bad_paths" ]; then
+  echo "pre-commit: refusing data / model / archive / credential files:"; echo "$bad_paths" | sed 's/^/  /'; fail=1
+fi
+
+# 2. content: things that look like keys or tokens (added lines only)
+secret_re='(ANTHROPIC_API_KEY\s*=|KAGGLE_KEY\s*=|"key"\s*:\s*"[0-9a-f]{20,}"|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+hits=$(git diff --cached -U0 -- . ':(exclude).githooks/pre-commit' | grep -E '^\+' | grep -E "$secret_re" || true)
+if [ -n "$hits" ]; then
+  echo "pre-commit: refusing what looks like a secret:"; echo "$hits" | cut -c1-120 | sed 's/^/  /'; fail=1
+fi
+
+[ $fail -eq 0 ] || { echo "Fix the above (or unstage), then commit again."; exit 1; }

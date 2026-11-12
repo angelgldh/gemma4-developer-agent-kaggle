@@ -17,17 +17,21 @@ gemma4-developer-agent-kaggle/
 │   ├── sub_agents/           #   Sub-agent YAML configs (e.g. a read-only code analyzer)
 │   ├── skills/               #   Optional ADK skills, one folder per skill with a SKILL.md
 │   └── adapters/             #   Optional LoRA adapters (weights gitignored, trained on Kaggle)
-├── src/                      # Tooling, never shipped in the submission
-│   ├── utils/package.py      #   Validate submission/ and build submission.zip
-│   ├── utils/analyze_run.py  #   Summarise / compare agent runs (Kaggle or local)
-│   ├── local_eval/           #   Offline Mac eval harness (Ollama + Docker sandbox)
-│   └── training/             #   LoRA fine-tuning code
-├── notebooks/                # Local exploration and Kaggle eval/training notebooks
+├── src/                      # Tooling, never shipped in the submission (installed editable: `pip install -e .`)
+│   ├── common/constants.py   #   Repo-wide constants (paths, competition ids, allowed models)
+│   ├── utils/                #   Plain Python (.venv): package.py (validate + zip), analyze_run.py, upload_dataset.py
+│   ├── local_eval/           #   Offline Mac eval harness (harness venv): Ollama + Docker sandbox
+│   └── check.sh              #   Lint + tests + bundle validation + harness self-check (run before commits/long runs)
+├── tests/                    # Unit tests (the spec): tests/utils (.venv), tests/local_eval (harness venv)
+├── notebooks/                # Local exploration (EDA)
 ├── kaggle_notebooks/         # Notebooks that run ON Kaggle (pushed with `kaggle kernels push -p <folder>`)
-│   ├── debug_run/            #   GPU test: our dataset on the 8 debug tasks (never submitted)
+│   ├── debug_run/            #   GPU test: our dataset on a task set (never submitted)
 │   └── submit/               #   CPU: builds submission.zip from our dataset; this one is submitted
-├── experiments/              # submissions_tracker.md: one entry per submission version (tag, config, results)
-│                             # local_eval_harness.md: plan + status of the offline Mac eval harness
+├── experiments/              # submissions_tracker.md (results per version), local_eval_harness.md (harness design),
+│   │                         # backlog.md (deferred work)
+│   ├── task_sets/            #   Task id lists (dev12, dev24, ...)
+│   └── variants/             #   Experiment bundles: full copy of submission/ + NOTES.md
+├── .githooks/pre-commit      # Blocks data/, weights/archives and secrets (git config core.hooksPath .githooks)
 └── data/                     # Competition data (gitignored, never commit)
 ```
 
@@ -120,20 +124,29 @@ the scorer's Docker image (via Colima), fully offline. Design and status: `exper
 
 ```bash
 bash src/local_eval/setup.sh                                   # one-time: tools, harness venv, VM, image, model
+bash src/check.sh                                              # before every commit / long run
 PY=data/local_eval/venv/bin/python
 $PY src/local_eval/calibrate.py --tasks all --name full        # grading only: reference must pass, no-op must fail
+$PY src/local_eval/make_task_set.py --n 24 --include experiments/task_sets/dev12.txt --out experiments/task_sets/dev24.txt
 $PY src/local_eval/run_local.py --bundle submission \
     --model-alias gemma-4-e4b-it-qat-w4a16-ct --tasks experiments/task_sets/dev12.txt --run-name exp_A
+$PY src/local_eval/grade_patches.py data/runs/<kaggle_debug_run>  # re-grade Kaggle patches in the calibrated sandbox
 python src/utils/analyze_run.py data/local_eval/runs/exp_A     # summary + per-task timelines + leakage audit
 python src/utils/analyze_run.py --compare data/local_eval/runs/exp_A data/local_eval/runs/exp_B
 ```
 
 | Piece | File |
 |---|---|
+| Shared harness setup (Docker, patches, EvalConfig, grade / run agent) | `src/local_eval/session.py` |
+| Task sources (tasks, snapshots, wheel policy, held-out flag) | `src/local_eval/task_source.py` |
+| Run folders (run_info.json, summary.csv, results, patches) | `src/local_eval/run_recorder.py` |
 | Runner (bundle → harness → results folder) | `src/local_eval/run_local.py` |
 | Calibration (reference vs no-op patch) | `src/local_eval/calibrate.py` |
+| Re-grade another run's patches (e.g. Kaggle debug runs) | `src/local_eval/grade_patches.py` |
+| Task sets (stratified, calibrated tasks only) | `src/local_eval/make_task_set.py` |
 | Per-task offline wheel sets | `src/local_eval/wheelsets.py` |
 | Harness patches (cache key, plugin installs, offline network, keep containers) | `src/local_eval/sandbox_patches.py` |
+| Constants (paths, model server, sandbox, wheel policies) | `src/local_eval/constants.py` |
 | Sandbox image (competition Dockerfile, pytest pinned) | `src/local_eval/docker/Dockerfile.sandbox` |
 | Analysis | `src/utils/analyze_run.py` |
 

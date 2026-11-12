@@ -106,6 +106,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 |---|---|---|---|---|---|---|
 | Local Docker, E4B (`v2_e4b_dev12_r1`) | 2026-11-12 | 12 (dev12) | 2 (fastapi_14463, requests_6592) | 8.3 | 10.2 | vs v1: +1 win (requests_6592), 0 losses. 5 tasks hit the 12-min cap (v1: 0). No leaks. |
 | Public LB | 2026-11-12 15:29 UTC | ~60 | pending | – | – | Submission ref 58277375; dataset version `v2 a6c690d`; submit notebook `angelgldh/gemma4-agent-submit` v2 (zip checked identical to the v2 commit). |
+| Kaggle 31B debug (`v2_31b_dev12`), re-graded locally | 2026-11-12 | 12 (dev12) | **6/12** (fastapi_14463, httpx_3672, requests_6592, requests_7505, rich_3296, rich_3454) | 4.0 | 22.1 | Kaggle notebook said 2/12. vs v2-E4B 2/12. No time-cap hits (all < 6 min), but 5/12 used all 28 calls and 2 submitted empty patches (fastapi_14266, rich_3061); first edit often late (calls 15-29). |
 
 ### Learnings (v2 local run)
 
@@ -114,3 +115,10 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 - 1/12 -> 2/12 is within noise. Noise (v1 vs v1) still unmeasured.
 - 5 timeouts, not caused by the prompt change (none of them reached the test step). Typical model speed was unchanged (median 16-17 s per step in both runs). Time went into a few very long turns (up to ~6,000 output tokens, ~5 min) and text-only turns with no tool call ("The user wants me to continue..."). In rich_3061 the agent read `rich/text.py` in chunks repeatedly: after events compaction (~14k tokens) it lost what it had read and started again.
 - Candidate next changes (one at a time): forbid text-only turns / require a tool call every turn; read with `git grep -n` + narrow ranges instead of whole-file chunks; cap long thinking (check whether Ollama honours `thinking_budget`).
+
+### Learnings (v2 31B debug run, dev12)
+
+- 31B is about 3x E4B on the same tasks (6/12 vs 2/12). Some E4B failure modes are E4B-only: no time-cap hits with 31B.
+- 31B's main failure mode is over-exploration: 5/12 tasks hit the 28-call cap, first edit late, 2 empty patches.
+  Phase 3 v3b (narrow reads, small edits, tool call every turn) should target "calls before first edit" and
+  "hit call cap", not only timeouts.
