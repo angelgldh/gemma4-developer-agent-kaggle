@@ -19,7 +19,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 
 | Tag | Date | Commit | Model | Change in one line | Debug set | Public LB | Status |
 |---|---|---|---|---|---|---|---|
-| v1 | 2026-11-10 | _pending_ | 31B | First baseline: single grep-first agent, thinking on | – | – | drafted |
+| v1 | 2026-11-10 | afc1d6d | 31B | First baseline: single grep-first agent, thinking on | – | 0.13 | scored (ref 58222178) |
 
 ---
 
@@ -76,9 +76,14 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 
 | Run | Date | Tasks | Resolved | Avg min/task | Avg calls/task | Notes |
 |---|---|---|---|---|---|---|
-| GPU test (debug set) | – | 8 | – | – | – | |
-| Public LB | – | ~60 | – | – | – | |
+| GPU test (debug set) | 2026-11-11 | 8 | 1 (rich_3905) | 4.4 | 18 | Notebook `gemma4-agent-debug-run` v1, 43 min wall (vLLM start 8 min). Outputs in `data/runs/v1_debug/`, analysis via `python src/utils/analyze_run.py data/runs/v1_debug`. **Phase 2 in this notebook looks unreliable**: requests_7433 patch is equivalent to the reference but failed (hidden tests need the `httpbin` fixture; `pytest-httpbin` is not in the wheels); 4 tasks ended with pytest exit 2 (could not run) and the notebook did not save test output. |
+| Public LB | 2026-11-11 02:31 UTC | ~60 | 0.13 (~8 tasks) | – | – | Completed without errors within 12 h. LB context on 2026-11-11: 5,444 teams, median 0.15, 90th pct 0.18, top cluster 0.24, #1 0.29. Submission ref 58222178; dataset version `v1 afc1d6d`; submit notebook `angelgldh/gemma4-agent-submit` v1. Submitted before the GPU debug run to get a baseline early. |
 
 ### Learnings / next steps
 
-_To fill in after results._
+- Valid end to end: zip accepted, agent ran on the hidden set, finished inside 12 h with 7 min / 28 calls.
+- 0.13 is roughly 8 of ~60 public tasks; the LB median (0.15) is ~1 task higher, within noise. Top public cluster (0.24) is ~6 tasks higher.
+- No per-task information from the LB. GPU debug run done (see Results).
+- Debug run, per task: rich_3905 solved. requests_7433 and fastapi_14297: right file, sensible fix, failed in Phase 2 for likely environment reasons (needs confirming). fastapi_14186 (10 files) hit the 7-min cap; httpx_3672 (7 files) ran out of calls and said so; rich_3675 missed a second file (`rich/diagnose.py`); requests_7505 used all 28 calls; fastapi_13207 changed the right file with a different approach.
+- Agent behaviour: it verifies with its own `/tmp` scripts and almost never runs the existing test files (pytest run in 1 of 8 tasks), despite the prompt asking it to.
+- Before tuning the prompt: make local evaluation trustworthy. Run Phase 2 with the REFERENCE patches (no model, CPU) to see which tasks can pass at all in this environment, and save test output for every task.

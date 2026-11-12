@@ -25,6 +25,7 @@ gemma4-developer-agent-kaggle/
 │   ├── debug_run/            #   GPU test: our dataset on the 8 debug tasks (never submitted)
 │   └── submit/               #   CPU: builds submission.zip from our dataset; this one is submitted
 ├── experiments/              # submissions_tracker.md: one entry per submission version (tag, config, results)
+│                             # local_eval_harness.md: plan + status of the offline Mac eval harness
 └── data/                     # Competition data (gitignored, never commit)
 ```
 
