@@ -20,6 +20,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | Tag | Date | Commit | Model | Change in one line | Debug set | Public LB | Status |
 |---|---|---|---|---|---|---|---|
 | v1 | 2026-11-10 | afc1d6d | 31B | First baseline: single grep-first agent, thinking on | – | 0.13 | scored (ref 58222178) |
+| v2 | 2026-11-12 | a6c690d | 31B | Visible pytest exit code in the verify step | dev12 31B: 6/12 (local re-grade) | 0.15 | scored (ref 58277375) |
 
 ---
 
@@ -105,7 +106,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | Run | Date | Tasks | Resolved | Avg min/task | Avg calls/task | Notes |
 |---|---|---|---|---|---|---|
 | Local Docker, E4B (`v2_e4b_dev12_r1`) | 2026-11-12 | 12 (dev12) | 2 (fastapi_14463, requests_6592) | 8.3 | 10.2 | vs v1: +1 win (requests_6592), 0 losses. 5 tasks hit the 12-min cap (v1: 0). No leaks. |
-| Public LB | 2026-11-12 15:29 UTC | ~60 | pending | – | – | Submission ref 58277375; dataset version `v2 a6c690d`; submit notebook `angelgldh/gemma4-agent-submit` v2 (zip checked identical to the v2 commit). |
+| Public LB | 2026-11-12 15:29 UTC | ~60 | **0.15** (v1: 0.13) | – | – | Submission ref 58277375; dataset version `v2 a6c690d`; submit notebook `angelgldh/gemma4-agent-submit` v2 (zip checked identical to the v2 commit). |
 | Kaggle 31B debug (`v2_31b_dev12`), re-graded locally | 2026-11-12 | 12 (dev12) | **6/12** (fastapi_14463, httpx_3672, requests_6592, requests_7505, rich_3296, rich_3454) | 4.0 | 22.1 | Kaggle notebook said 2/12. vs v2-E4B 2/12. No time-cap hits (all < 6 min), but 5/12 used all 28 calls and 2 submitted empty patches (fastapi_14266, rich_3061); first edit often late (calls 15-29). |
 
 ### Learnings (v2 local run)
