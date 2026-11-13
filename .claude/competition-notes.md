@@ -150,6 +150,17 @@ Sources: zhukovoleksiy/gemma-4-walkthrough-findings-submission, verracodeguacas/
 - Thread 751487: Zbigniew Kirchner's "scorer-like sandbox" makes 127/129 gold patches pass locally (plain notebook: 52). Notebook `zbigniewkirchner/gemma-4-agent-run-your-agent-locally` (Apache 2.0) + datasets `zbigniewkirchner/gemma-4-agent-local-eval-wheels` and `.../gemma-4-agent-local-eval-pythons` (unmodified PyPI wheels; python-build-standalone 20261013). Unknown whether the real scorer uses Docker or subprocess.
 - Other threads worth reading: 750573 OOD-45 (45 post-release held-out tasks), 744354 thinking drops thoughts between tool calls (vLLM ignores reasoning_content), 750974 31B vs 12B vs E4B comparison, 747923 robust-edit skill, 745774 baseline repeats commands, 745855 / 746944 unsolvable tasks, 751339 "Notebook Threw Exception" on submit, 744807 submission errors after wheelhouse update.
 
+## OOD-45 on Kaggle (dataset README, read Nov 13, 2026)
+
+- `rodrigospalma/ood45-bugfix-split` ships `tools/ood45_harness.py` (MIT) and a public notebook "Evaluate your agent on
+  OOD-45". The add-on: per-repo wheel dirs, wheels for the notebook's Python (`x86_64-cp312`; `x86_64-cp313` matches
+  the Docker image), and task-dependency installs in the subprocess sandbox (the harness installs none there).
+  Pinned to swegemma 0.2.7 / 0.2.11.
+- `urllib3_5279` needs Python 3.13 (test server `quart-trio`): skip on Kaggle.
+- The subprocess sandbox does not confine shell commands: an agent can read the dataset, gold patch included. Audit.
+- Report OOD-45 with and without the 14 `env_overlay` tasks, with and without the 9 `interface_hint`/`spec_added`
+  tasks, and as a macro average per repo (great-tables holds 12 of 45). Cite the author's paper-track writeup.
+
 ## Local eval on the Mac (feasibility spike, Nov 11, 2026)
 - Hardware: MacBook Air M4, 16 GB, macOS 15.5. 31B does not fit; E4B/E2B do.
 - Model server: Ollama 0.40.16 (brew), model `gemma4:e4b-it-qat` (6.1 GB, QAT build). Start with

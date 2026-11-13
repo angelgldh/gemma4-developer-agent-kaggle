@@ -5,6 +5,8 @@ Validation rules mirror data/HARNESS_README.md §2 (the harness's own submission
 
 from __future__ import annotations
 
+from common.constants import EXPERIMENTS_DATASET_SLUG, SUBMISSION_DATASET_SLUG
+
 # ---- bundle validation (package.py) ------------------------------------------------------------------------------
 ROOT_CONFIG_NAMES = ("agent.yaml", "agent.yml", "root_agent.yaml", "root_agent.yml")
 ALLOWED_EXTENSIONS = frozenset({".yaml", ".yml", ".md", ".txt", ".py", ".json", ".safetensors"})
@@ -51,7 +53,11 @@ DEFAULT_CALL_CAP = 28                                    # used when a run has n
 OBSERVATION_KEYS = ("status", "exit_code", "error", "stdout", "stderr", "content", "patch_size", "files_changed")
 
 # ---- Kaggle dataset upload (upload_dataset.py) -------------------------------------------------------------------
-DATASET_TITLE = "Gemma4 Coding Agent Dec2026"
+DATASET_KINDS = {  # --dataset choice -> (slug, title). Titles must be 6-50 characters.
+    "submission": (SUBMISSION_DATASET_SLUG, "Gemma4 Coding Agent Dec2026"),
+    "experiments": (EXPERIMENTS_DATASET_SLUG, "Gemma4 Agent Experiments"),
+}
+DEFAULT_DATASET_KIND = "submission"
 DATASET_SUBTITLE = "Private agent configs for the Gemma 4 Developer Agent competition"
 DATASET_LICENSE = "Apache 2.0"
 DATASET_FOLDER = "submission"

@@ -144,6 +144,22 @@ Results and learnings of every local and re-graded run are in `experiments/submi
 - On Kaggle / the scorer (vLLM) the 4,096 budget applies; 31B had no time-cap hits on dev12. So long-turn timeouts
   in local E4B runs are partly a local artefact: do not tune the bundle against them. Local runs keep the 12-min cap.
 
+## 31B on Kaggle: dev24 and OOD-45 (2026-11-13)
+
+- `kaggle_notebooks/debug_run` (private) and `eval_bench` (public-ready) share every code cell except settings.
+  The task lists inside them are checked against `experiments/task_sets/*.txt` and the local OOD-45 calibration.
+- OOD-45 on Kaggle goes through the dataset's `tools/ood45_harness.py` (MIT, Rodrigo Palma): per-repo wheel dirs for
+  Python 3.12 (`x86_64-cp312`), and it installs each task's dependencies in the subprocess sandbox, which the harness
+  does not do. That missing install is the likely reason the notebook under-counts public tasks (2/12 vs 6/12).
+- `urllib3_5279` cannot run on Python 3.12, so the private OOD-45 default is 31 tasks (our 32 calibrated minus it).
+- The subprocess sandbox does not confine shell commands, so the notebook audits tool-call arguments for
+  `/kaggle/input`, `tasks.jsonl`, `test_patch`, ... (`analyze_run.py` flags the same paths after download).
+- Variants are uploaded to the private `gemma4-agent-experiments` dataset; the submit notebook reads the latest
+  version of `gemma4-coding-agent-dec2026`, so experiments must never go there.
+- Checked locally before any push: every code cell compiles and lints clean when concatenated, and the settings,
+  task-set, setup and run (DRY_RUN) cells ran against a simulated `/kaggle/input` for private dev24 (24), private
+  OOD-45 (31), public OOD-45 (44) and public dev12 with `sample_submission`. Not yet run on Kaggle.
+
 ## Using it in the iteration cycle
 
 1. Idea (from failure labels of the last run) → 2. variant bundle (one change) → 3. overnight A/B on the dev set →

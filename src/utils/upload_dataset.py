@@ -15,12 +15,17 @@ What it does:
 4. Creates the dataset (private) the first time, or adds a new version afterwards, with --dir-mode tar
    (the CLI default "skip" would silently drop folders).
 
+Two private datasets (`--dataset`):
+- `submission` (default): what the submit notebook packages (it reads the LATEST version), so only promoted versions.
+- `experiments`: variants for 31B debug runs (`kaggle_notebooks/debug_run`); never read by the submit notebook.
+
 Dry run by default: prints what it would upload and the exact command. Add --yes to upload.
 
 Usage:
     python src/utils/upload_dataset.py                    # dry run
     python src/utils/upload_dataset.py --yes              # upload (message defaults to tag + commit)
     python src/utils/upload_dataset.py --yes -m "v1 retry"
+    python src/utils/upload_dataset.py --src experiments/variants/v3b --dataset experiments --yes
 """
 
 from __future__ import annotations
@@ -33,9 +38,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from common.constants import KAGGLE_OWNER, REPO_ROOT, SUBMISSION_DATASET_SLUG, SUBMISSION_DIR
+from common.constants import KAGGLE_OWNER, REPO_ROOT, SUBMISSION_DIR
 from common.repo_utils import git
-from utils.constants import DATASET_FOLDER, DATASET_LICENSE, DATASET_SUBTITLE, DATASET_TITLE
+from utils.constants import DATASET_FOLDER, DATASET_KINDS, DATASET_LICENSE, DATASET_SUBTITLE, DEFAULT_DATASET_KIND
 from utils.package import BundleValidator
 
 
@@ -43,6 +48,15 @@ def kaggle_cli() -> str:
     local = Path(sys.executable).parent / "kaggle"
     return str(local) if local.exists() else (shutil.which("kaggle") or "kaggle")
 
+
+def dataset_ref(kind: str = DEFAULT_DATASET_KIND) -> str:
+    """owner/slug of the private dataset for this kind (KeyError for an unknown kind)."""
+    return f"{KAGGLE_OWNER}/{DATASET_KINDS[kind][0]}"
+
+
+def dataset_metadata(kind: str = DEFAULT_DATASET_KIND) -> dict:
+    return {"title": DATASET_KINDS[kind][1], "id": dataset_ref(kind), "subtitle": DATASET_SUBTITLE,
+            "licenses": [{"name": DATASET_LICENSE}]}
 
 
 def dataset_exists(ref: str) -> bool:
@@ -53,13 +67,15 @@ def dataset_exists(ref: str) -> bool:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--src", default=str(SUBMISSION_DIR))
+    ap.add_argument("--dataset", choices=sorted(DATASET_KINDS), default=DEFAULT_DATASET_KIND,
+                    help="submission = read by the submit notebook; experiments = variants for debug runs")
     ap.add_argument("-m", "--message", help="version note (default: '<tag> <commit>')")
     ap.add_argument("--yes", action="store_true", help="actually upload (default is a dry run)")
-    ap.add_argument("--allow-dirty", action="store_true", help="upload even if submission/ has uncommitted changes")
+    ap.add_argument("--allow-dirty", action="store_true", help="upload even if --src has uncommitted changes")
     args = ap.parse_args()
 
     src = Path(args.src).resolve()
-    ref = f"{KAGGLE_OWNER}/{SUBMISSION_DATASET_SLUG}"
+    ref = dataset_ref(args.dataset)
 
     # 1. validate
     result = BundleValidator(src).validate()
@@ -80,12 +96,11 @@ def main() -> int:
     if dirty and not args.allow_dirty:
         print(f"{rel}/ has uncommitted changes. Commit (and tag) first, or pass --allow-dirty.")
         return 1
-    message = args.message or f"{tag} {commit}" + (" (dirty)" if dirty else "")
+    message = args.message or f"{src.name} {tag} {commit}" + (" (dirty)" if dirty else "")
 
     # 3. stage
     stage = Path(tempfile.mkdtemp(prefix="kaggle_ds_"))
-    meta = {"title": DATASET_TITLE, "id": ref, "subtitle": DATASET_SUBTITLE, "licenses": [{"name": DATASET_LICENSE}]}
-    (stage / "dataset-metadata.json").write_text(json.dumps(meta, indent=2))
+    (stage / "dataset-metadata.json").write_text(json.dumps(dataset_metadata(args.dataset), indent=2))
     for f in files:
         dest = stage / DATASET_FOLDER / f.relative_to(src)
         dest.parent.mkdir(parents=True, exist_ok=True)

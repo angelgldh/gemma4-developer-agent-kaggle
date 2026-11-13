@@ -31,7 +31,7 @@ Host: Google DeepMind. Repo is private. License for my code: Apache 2.0.
 - `src/utils/`: plain Python run with `.venv`: bundle validation/zip (`package.py`), run analysis (`analyze_run.py`), dataset upload. **Never imports swegemma or docker.**
 - `src/local_eval/`: everything touching the harness, run with `data/local_eval/venv`: `session.py` (HarnessSession), `task_source.py`, `wheelsets.py`, `run_recorder.py`, `sandbox_patches.py`, entry scripts `run_local.py`, `calibrate.py`, `grade_patches.py`, `make_task_set.py`
 - `tests/utils/`, `tests/local_eval/`: unit tests (the spec), synthetic fixtures only
-- `kaggle_notebooks/`: notebooks that run on Kaggle (debug run, submit)
+- `kaggle_notebooks/`: notebooks that run on Kaggle: `debug_run` (private 31B bench), `eval_bench` (public-ready copy, unpublished), `submit`. One local notebook per Kaggle notebook; shared cells must stay identical (`tests/utils/test_notebooks.py`)
 - `notebooks/`: local exploration (EDA)
 - `data/`: competition data and every run output (gitignored, never commit)
 

@@ -25,7 +25,8 @@ gemma4-developer-agent-kaggle/
 ├── tests/                    # Unit tests (the spec): tests/utils (.venv), tests/local_eval (harness venv)
 ├── notebooks/                # Local exploration (EDA)
 ├── kaggle_notebooks/         # Notebooks that run ON Kaggle (pushed with `kaggle kernels push -p <folder>`)
-│   ├── debug_run/            #   GPU test: our dataset on a task set (never submitted)
+│   ├── debug_run/            #   PRIVATE 31B bench: our experiments dataset on dev12/dev24/OOD-45 (never submitted)
+│   ├── eval_bench/           #   Public-ready copy (sample_submission default); unpublished until reviewed
 │   └── submit/               #   CPU: builds submission.zip from our dataset; this one is submitted
 ├── experiments/              # submissions_tracker.md (results per version), local_eval_harness.md (harness design),
 │   │                         # backlog.md (deferred work)
@@ -152,6 +153,26 @@ python src/utils/analyze_run.py --compare data/local_eval/runs/exp_A data/local_
 
 Everything a run produces stays under `data/local_eval/` (gitignored). Local results use E4B, not 31B: use them to
 compare agent changes, then confirm promising ones on Kaggle.
+
+## 31B runs on Kaggle (dev24 / OOD-45)
+
+Two notebooks with the same code cells (tests keep them identical, `tests/utils/test_notebooks.py`): the private
+`kaggle_notebooks/debug_run` runs our variants; `kaggle_notebooks/eval_bench` is the public-ready copy (defaults to
+`sample_submission`, explains itself for other teams; `is_private: true` until published). Settings live in the
+notebook's settings cell: `TASK_SET` (`dev12`/`dev24`/`ood45`), `OOD_SUBSET`, `MAX_TASKS`, `DRY_RUN` (stops before
+vLLM, runs on CPU). OOD-45 runs through the dataset author's `tools/ood45_harness.py`.
+
+```bash
+python src/utils/upload_dataset.py --src experiments/variants/<v> --dataset experiments --yes   # never the submit dataset
+# edit TASK_SET in kaggle_notebooks/debug_run/debug_run.ipynb, then (costs GPU quota: ask first)
+kaggle kernels push -p kaggle_notebooks/debug_run
+kaggle kernels output angelgldh/gemma4-agent-debug-run -p data/runs/<v>_31b_<set>
+$PY src/local_eval/grade_patches.py data/runs/<v>_31b_<set> --source public   # or --source ood45
+python src/utils/analyze_run.py --compare data/runs/<baseline>/regraded data/runs/<v>_31b_<set>/regraded
+```
+
+Grade locally: the notebook's own Phase 2 installs no task dependencies for public tasks and under-counts them.
+Costs (31B, ~4 min/task + ~10 min vLLM start): dev24 ~1.8 h wall / ~3.5 h L4x4 quota; OOD-45 (31) ~2.3 h / ~4.5 h.
 
 ## Key dates (11:59 PM UTC)
 

@@ -6,7 +6,7 @@ Per-task-source rules (which wheels a task gets, which tasks are excluded) live 
 
 from __future__ import annotations
 
-from common.constants import DATA_DIR
+from common.constants import DATA_DIR, OOD45_KAGGLE_DATASET
 
 # ---- folders (all under data/, gitignored) ---------------------------------------------------------------------
 LOCAL_EVAL_DIR = DATA_DIR / "local_eval"
@@ -21,7 +21,7 @@ REGRADED_SUBDIR = "regraded"                            # grade_patches.py write
 DEFAULT_CALIBRATION = "full_v1"                         # calibrate.py run that defines "calibrated" public tasks
 
 # ---- OOD-45 held-out source (rodrigospalma/ood45-bugfix-split, CC BY 4.0) ---------------------------------------
-OOD45_DATASET = "rodrigospalma/ood45-bugfix-split"
+OOD45_DATASET = OOD45_KAGGLE_DATASET
 OOD45_DIR = DATA_DIR / "ood45"
 OOD45_RAW_DIR = OOD45_DIR / "meta"                       # dataset files as downloaded (tasks.jsonl, wheels/, ...)
 OOD45_SNAPSHOTS_DIR = OOD45_DIR / "snapshots"

@@ -26,7 +26,15 @@ KAGGLE_DEBUG_SUBDIR = "debug_out"                   # Kaggle debug runs nest sum
 
 # ---- competition -------------------------------------------------------------------------------------------------
 KAGGLE_OWNER = "angelgldh"
-SUBMISSION_DATASET_SLUG = "gemma4-coding-agent-dec2026"
+SUBMISSION_DATASET_SLUG = "gemma4-coding-agent-dec2026"   # read (latest version) by the submit notebook
+EXPERIMENTS_DATASET_SLUG = "gemma4-agent-experiments"     # variants for 31B debug runs; never read by submit
+OOD45_KAGGLE_DATASET = "rodrigospalma/ood45-bugfix-split"
+OOD45_KAGGLE_SKIP = ("urllib3_5279",)               # cannot run on the Kaggle notebook's Python 3.12 (dataset README)
+
+# ---- Kaggle notebooks ----------------------------------------------------------------------------------------
+KAGGLE_NOTEBOOKS_DIR = REPO_ROOT / "kaggle_notebooks"
+PRIVATE_BENCH_NOTEBOOK = KAGGLE_NOTEBOOKS_DIR / "debug_run" / "debug_run.ipynb"   # our variants, 31B
+PUBLIC_BENCH_NOTEBOOK = KAGGLE_NOTEBOOKS_DIR / "eval_bench" / "eval_bench.ipynb"  # public-ready copy (unpublished)
 
 ALLOWED_MODELS = frozenset({
     "gemma-4-31b-it-qat-w4a16-ct",
