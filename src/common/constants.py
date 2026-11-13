@@ -18,6 +18,7 @@ PUBLIC_SNAPSHOTS_DIR = DATA_DIR / "snapshots"
 GRAPHS_DIR = DATA_DIR / "graphs"
 EMBEDDINGS_DIR = DATA_DIR / "embeddings"
 COMPETITION_WHEELS_DIR = DATA_DIR / "wheels"
+SANDBOX_SCRIPTS_DIR = DATA_DIR / "sandbox"           # the competition's container setup script (setup.py)
 
 # ---- bundle and run file names ---------------------------------------------------------------------------------
 EVAL_CONFIG_NAMES = ("eval_config.yaml", "eval_config.yml")

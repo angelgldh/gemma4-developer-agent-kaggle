@@ -41,6 +41,7 @@ LITELLM_PROVIDER_PREFIX = "openai/"
 # ---- Docker sandbox ------------------------------------------------------------------------------------------------
 SANDBOX_IMAGE = "swebench-sandbox:latest"
 COLIMA_SOCKET = ".colima/default/docker.sock"           # relative to $HOME
+SANDBOX_DIR_ENV = "KAGGLE_SANDBOX_DIR"                  # swegemma looks here first for the container setup.py
 OFFLINE_NETWORK = "swegemma-offline"                    # internal bridge: no route out (sandbox_patches.py note 3)
 OFFLINE_SUBNET = "10.0.0.0/8"
 SUBPROCESS_SANDBOX_CLASSES = frozenset({"SubprocessManager", "SubprocessSandbox"})

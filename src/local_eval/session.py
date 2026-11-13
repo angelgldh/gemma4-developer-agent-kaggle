@@ -133,6 +133,8 @@ class HarnessSession:
         if self.evaluator is not None:
             return self
         from swegemma.evaluate import Evaluator
+        # the harness finds setup.py next to the tasks file by default; sources outside data/ need it pointed out
+        os.environ[C.SANDBOX_DIR_ENV] = str(self.source.sandbox_dir)
         if self.is_docker:
             configure_docker()
             sandbox_patches.apply()

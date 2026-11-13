@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from common.constants import COMPETITION_WHEELS_DIR, PUBLIC_SNAPSHOTS_DIR, PUBLIC_TASKS_FILE
+from common.constants import COMPETITION_WHEELS_DIR, PUBLIC_SNAPSHOTS_DIR, PUBLIC_TASKS_FILE, SANDBOX_SCRIPTS_DIR
 from common.repo_utils import as_bool, read_id_file
 from local_eval import constants as C
 
@@ -61,6 +61,7 @@ class TaskSource:
     primary_wheels_dir: Path = COMPETITION_WHEELS_DIR        # preferred in the base set
     fallback_wheel_dirs: tuple[Path, ...] = (C.EXTRA_WHEELS_DIR,)  # used when the primary pool lacks a package
     reference_gold_csv: Path | None = None   # an independent sandbox's gold-patch results, compared by calibrate.py
+    sandbox_dir: Path = SANDBOX_SCRIPTS_DIR  # holds the harness's container setup.py (same script for every source)
 
     @property
     def wheel_pool_dirs(self) -> tuple[Path, ...]:
