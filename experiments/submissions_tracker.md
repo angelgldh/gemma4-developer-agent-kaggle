@@ -146,3 +146,12 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   needs a structural slot (a sub-agent or skill step), not one more bullet.
 - Ops: the OOD-45 calibration started after this run was lost: the charger came off at ~23:07, the Mac idle-slept on
   battery at 01:47 despite `caffeinate -i`, and the first OOD-45 task took 4.3 h of mostly sleep. Re-run on AC power.
+
+## v3b: tool call every turn + narrow reads + small edits + syntax check (experiment, in progress)
+
+- Variant `experiments/variants/v3b`, parent v2. Run `v3b_e4b_dev24_r1` (2026-11-13): 5/24 resolved, the same 5 as v2,
+  but only the first 10 tasks ran at normal speed. From ~11:00 the Mac throttled (lid closed, see harness Risks):
+  model calls 85-126 s instead of ~25 s, and 13 of the last 14 tasks hit the 12-min cap after 1-12 calls.
+  requests_6592 was paused mid-task (charger off). These 15 tasks are re-run as `v3b_e4b_dev24_r1b`.
+- OOD-45 calibration `ood45_v1`: 32/45 tasks calibrated (2026-11-13, valid: grading barely uses the model).
+  The first v2 OOD-45 run was throttled too and discarded (`v2_e4b_ood45_THROTTLED_discard`).

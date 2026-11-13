@@ -158,5 +158,10 @@ dev24. Experiment bundles live in `experiments/variants/<name>/` (see CLAUDE.md 
 
 - Memory (model ~7-8 GB + VM 5 GB + macOS) on a 16 GB Mac: with Chrome/VS Code/Spotify open the Mac swaps
   (2026-11-12: 12 GB swap, grading 20 min/task instead of 20 s). Close other apps for runs; `colima stop` when idle.
+- Power and heat (MacBook Air M4, fanless). 2026-11-13: on battery the Mac idle-sleeps despite `caffeinate -i`
+  (lost the first OOD-45 calibration); with the lid closed (`pmset disablesleep 1`) model calls went from ~25 s to
+  85-126 s after ~25 min (likely thermal throttling), so most tasks timed out with few calls. Runs need AC power and
+  the lid open on a hard surface. The queue script pauses on battery and logs the mean Ollama latency of the last 20
+  calls; a mean well above ~30 s means throttling and the run is not comparable.
 - Rosetta speed for test runs (fallback: native arm64 image + arm64 wheel set).
 - Mac quirks in the harness Docker path; tasks that still fail the reference check (adopt Zbigniew's per-task fixes).
