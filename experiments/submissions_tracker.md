@@ -122,3 +122,27 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 - 31B's main failure mode is over-exploration: 5/12 tasks hit the 28-call cap, first edit late, 2 empty patches.
   Phase 3 v3b (narrow reads, small edits, tool call every turn) should target "calls before first edit" and
   "hit call cap", not only timeouts.
+
+## v3a: mirror the closest existing feature + required /tmp behaviour check (experiment, not kept)
+
+- Variant `experiments/variants/v3a` (see its NOTES.md), parent v2. Tag `exp/v3a`.
+- Local A/B on dev24 (E4B, 12-min cap): `v3a_e4b_dev24_r1` vs v2 dev24 = `v2_e4b_dev12_r1` + `v2_e4b_dev24new_r1`
+  (the 12 new tasks were run on 2026-11-12 with the unchanged v2 bundle; same settings, so merging is valid).
+
+| Metric (24 tasks) | v2 | v3a |
+|---|---|---|
+| Resolved | 5 (fastapi_14463, requests_6592, requests_7309, fastapi_14786, rich_3905) | 5 (same tasks) |
+| Files ok (changed exactly the reference files) | 10 | 10 |
+| Tasks with a /tmp behaviour check (target of B) | 0 | 2 |
+| Empty patches | 4 | 1 |
+| Timeouts (12 min) | 5 | 5 |
+| Text-only turns | 37 | 28 |
+| Mean tool calls / duration | 9.6 / 395 s | 12.8 / 474 s |
+
+- Verdict: neutral, not kept. B was followed in only 2/24 tasks even when phrased as required; A did not change which
+  files were edited. Fewer empty patches (4 -> 1) is the only gain and is within noise. It costs ~3 calls and ~80 s
+  per task, which matters for 31B (call cap). v3b builds on v2.
+- Learning: E4B ignores "required" steps placed mid-list in a long prompt. If a behaviour check is worth having, it
+  needs a structural slot (a sub-agent or skill step), not one more bullet.
+- Ops: the OOD-45 calibration started after this run was lost: the charger came off at ~23:07, the Mac idle-slept on
+  battery at 01:47 despite `caffeinate -i`, and the first OOD-45 task took 4.3 h of mostly sleep. Re-run on AC power.
