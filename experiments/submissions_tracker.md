@@ -21,6 +21,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 |---|---|---|---|---|---|---|---|
 | v1 | 2026-11-10 | afc1d6d | 31B | First baseline: single grep-first agent, thinking on | – | 0.13 | scored (ref 58222178) |
 | v2 | 2026-11-12 | a6c690d | 31B | Visible pytest exit code in the verify step | dev12 31B: 6/12 (local re-grade) | 0.15 | scored (ref 58277375) |
+| v3 | 2026-11-14 | (this commit) | 31B | = variant v3b: tool call every turn, narrow reads, small edits, syntax check before tests | dev24 E4B: 5/24 (same as v2, better behaviour); 31B dev24 run pending | pending | submitted |
 
 ---
 
@@ -162,7 +163,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 - Ops: the OOD-45 calibration started after this run was lost: the charger came off at ~23:07, the Mac idle-slept on
   battery at 01:47 despite `caffeinate -i`, and the first OOD-45 task took 4.3 h of mostly sleep. Re-run on AC power.
 
-## v3b: tool call every turn + narrow reads + small edits + syntax check (experiment, kept as the new parent)
+## v3b: tool call every turn + narrow reads + small edits + syntax check (kept; promoted to submission/ as v3)
 
 - Variant `experiments/variants/v3b`, parent v2. Run `v3b_e4b_dev24_r1` (2026-11-13): 5/24 resolved, the same 5 as v2,
   but only the first 10 tasks ran at normal speed. From ~11:00 the Mac throttled (lid closed, see harness Risks):
@@ -185,6 +186,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | Tasks that ran pytest / saw failing tests | 17 / 3 | 19 / 7 |
 | Mean tool calls / duration | 9.6 / 395 s | 11.6 / 398 s |
 
+- Promoted to `submission/` as v3 on 2026-11-14 (user's call: test it on the leaderboard and on 31B dev24 in parallel).
 - Verdict: kept as the parent for v3c (decision rule: behaviour metrics; solve rate equal). Every targeted metric moved
   the right way: fewer timeouts and empty patches, fewer text-only replies, more test runs that actually surface a
   failure. Not promoted to `submission/` yet: the gain is in behaviour, not solves, and 31B is untested on v3b.

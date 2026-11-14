@@ -1,4 +1,4 @@
-name: swe_agent_v2
+name: swe_agent_v3b
 description: Single coding agent that locates, fixes and verifies a change described in a pull-request-style statement.
 model: gemma-4-31b-it-qat-w4a16-ct
 instruction: !include prompts/system.md
