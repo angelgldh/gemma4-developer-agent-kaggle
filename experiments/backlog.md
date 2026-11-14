@@ -27,3 +27,17 @@ Context: the code is still small (~1,600 lines, 10 scripts), so rules now are ch
 
 Habits to keep meanwhile (no work needed): plan mode with an approved file list for anything bigger than one
 script (e.g. OOD-45 source); focused reviews (fidelity, leakage) instead of "review everything".
+
+## Agent / evaluation (2026-11-14)
+
+- [ ] **Stray files end up in the patch.** `submit_patch` includes untracked files in `/workspace`: in
+  `v2_e4b_ood45_r1`, a pytest segfault left a `core` dump, the patch hit 10 MB and `git apply` failed
+  (great_tables_872/873). The crash is local (ARM Docker; 31B on Kaggle ran the same tests fine), but any stray
+  scratch file would do the same on the scorer. Candidate v3c step: `git status --short` before `submit_patch` and
+  delete untracked files the task did not ask for.
+- [ ] **Local great_tables crashes.** pytest segfaults in the local (ARM) container, which probably explains 9/12
+  great_tables tasks failing OOD-45 calibration. Try an x86 image (`--platform linux/amd64`) before trusting local
+  great_tables results.
+- [ ] **OOD-45 is near the 31B ceiling.** v2 31B resolves 28/31 calibrated OOD-45 tasks (Kaggle grading) vs 0.15 on
+  the leaderboard; it can catch regressions but barely separates variants at 31B. Look for a harder held-out cut
+  (bare-title statements, like the public set) before relying on it for 31B decisions.

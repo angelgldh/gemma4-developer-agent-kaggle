@@ -108,6 +108,8 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | Local Docker, E4B (`v2_e4b_dev12_r1`) | 2026-11-12 | 12 (dev12) | 2 (fastapi_14463, requests_6592) | 8.3 | 10.2 | vs v1: +1 win (requests_6592), 0 losses. 5 tasks hit the 12-min cap (v1: 0). No leaks. |
 | Public LB | 2026-11-12 15:29 UTC | ~60 | **0.15** (v1: 0.13) | – | – | Submission ref 58277375; dataset version `v2 a6c690d`; submit notebook `angelgldh/gemma4-agent-submit` v2 (zip checked identical to the v2 commit). |
 | Kaggle 31B debug (`v2_31b_dev12`), re-graded locally | 2026-11-12 | 12 (dev12) | **6/12** (fastapi_14463, httpx_3672, requests_6592, requests_7505, rich_3296, rich_3454) | 4.0 | 22.1 | Kaggle notebook said 2/12. vs v2-E4B 2/12. No time-cap hits (all < 6 min), but 5/12 used all 28 calls and 2 submitted empty patches (fastapi_14266, rich_3061); first edit often late (calls 15-29). |
+| Kaggle 31B, OOD-45 held-out (`v2_31b_ood45`, notebook v4) | 2026-11-13 | 31 (calibrated, no urllib3_5279) | **28/31** (Kaggle grade and local Docker re-grade agree on all 31) | 4.2 | 17.0 | Fails: feast_6860 (7-min cap), tox_4094, tox_4097 (empty patch, 28 calls). 4 tasks hit the call cap. Leak audit clean (checked by hand on tool-call args too). Cuts: without env_overlay 18/20, without interface_hint/spec_added 24/27, macro per repo 0.923. |
+| Local Docker, E4B, OOD-45 (`v2_e4b_ood45_r1`) | 2026-11-13 | 32 (calibrated) | 13/32 (12/31 on the Kaggle set) | 7.3 | 9.2 | 6 timeouts (12 min); great_tables_872/873 lost to a local pytest segfault whose core dump went into the patch (see backlog). |
 
 ### Learnings (v2 local run)
 
@@ -124,6 +126,18 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   Phase 3 v3b (narrow reads, small edits, tool call every turn) should target "calls before first edit" and
   "hit call cap", not only timeouts.
 
+### Learnings (v2 on OOD-45, 31B and E4B)
+
+- Kaggle's grading can be trusted for OOD-45: with the dataset's add-on (which installs task dependencies) it agrees
+  with the local Docker re-grade on 31/31 tasks. On public tasks the plain notebook said 2/12 vs 6/12 locally, so the
+  missing dependency install is almost certainly that gap. Fixing it for public tasks is a backlog item.
+- 31B vs E4B on the same 31 held-out tasks: 28 vs 12. The 31B/E4B gap (~2.3x) matches dev12 (6 vs 2).
+- OOD-45 (calibrated, rewritten g1 statements) is near the 31B ceiling: 90% here vs 50% on dev12 and 0.15 on the
+  leaderboard. The g1 statements are detailed issue reports; public and probably hidden statements are PR titles and
+  bodies, often bare titles. Use OOD-45 at 31B as a regression check, not to rank variants.
+- The leaderboard gap is not the 12-hour budget (an overrun is a submission error, and 31 tasks took 2.3 h, ~9 h per
+  120 tasks). Task difficulty and statement style are the main suspects.
+
 ## v3a: mirror the closest existing feature + required /tmp behaviour check (experiment, not kept)
 
 - Variant `experiments/variants/v3a` (see its NOTES.md), parent v2. Tag `exp/v3a`.
@@ -137,7 +151,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | Tasks with a /tmp behaviour check (target of B) | 0 | 2 |
 | Empty patches | 4 | 1 |
 | Timeouts (12 min) | 5 | 5 |
-| Text-only turns | 37 | 28 |
+| Text-only turns (model replies without a tool call; corrected 2026-11-13, was 37 / 28) | 14 | 6 |
 | Mean tool calls / duration | 9.6 / 395 s | 12.8 / 474 s |
 
 - Verdict: neutral, not kept. B was followed in only 2/24 tasks even when phrased as required; A did not change which
@@ -148,7 +162,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 - Ops: the OOD-45 calibration started after this run was lost: the charger came off at ~23:07, the Mac idle-slept on
   battery at 01:47 despite `caffeinate -i`, and the first OOD-45 task took 4.3 h of mostly sleep. Re-run on AC power.
 
-## v3b: tool call every turn + narrow reads + small edits + syntax check (experiment, in progress)
+## v3b: tool call every turn + narrow reads + small edits + syntax check (experiment, kept as the new parent)
 
 - Variant `experiments/variants/v3b`, parent v2. Run `v3b_e4b_dev24_r1` (2026-11-13): 5/24 resolved, the same 5 as v2,
   but only the first 10 tasks ran at normal speed. From ~11:00 the Mac throttled (lid closed, see harness Risks):
@@ -156,3 +170,27 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   requests_6592 was paused mid-task (charger off). These 15 tasks are re-run as `v3b_e4b_dev24_r1b`.
 - OOD-45 calibration `ood45_v1`: 32/45 tasks calibrated (2026-11-13, valid: grading barely uses the model).
   The first v2 OOD-45 run was throttled too and discarded (`v2_e4b_ood45_THROTTLED_discard`).
+
+- Re-run `v3b_e4b_dev24_r1b` (15 tasks, 2026-11-13 evening, AC power, lid open, Ollama latency 19-48 s per call: not
+  throttled). Merged result `v3b_e4b_dev24_merged` = the 9 valid tasks of r1 + the 15 re-run ones (built by copying
+  rows, patches, task results and traces; see its MERGED.txt).
+
+| Metric (24 tasks) | v2 | v3b |
+|---|---|---|
+| Resolved | 5 | 5 (the same tasks) |
+| Timeouts (12 min) | 5 | 2 |
+| Empty patches | 4 | 2 |
+| Text-only turns (model replies without a tool call) | 14 | 9 |
+| Mean calls before first edit | 4.8 | 4.4 |
+| Tasks that ran pytest / saw failing tests | 17 / 3 | 19 / 7 |
+| Mean tool calls / duration | 9.6 / 395 s | 11.6 / 398 s |
+
+- Verdict: kept as the parent for v3c (decision rule: behaviour metrics; solve rate equal). Every targeted metric moved
+  the right way: fewer timeouts and empty patches, fewer text-only replies, more test runs that actually surface a
+  failure. Not promoted to `submission/` yet: the gain is in behaviour, not solves, and 31B is untested on v3b.
+- Measurement fix: `analyze_run.py` counted every trace event without a tool call as a text-only turn, but the harness
+  logs one model reply as up to three events (thinking, text, tool call) sharing `elapsed_s`. v3b's prompt makes the
+  model write a short line before each call, so the old count read 110 for v3b (and 37 / 28 for v2 / v3a). The metric
+  now counts model replies (test `test_text_turns_count_model_replies_not_events`).
+- Remaining failure mode: the model still sees failing tests (7 tasks) and submits anyway, or reverts and re-applies
+  (rich_3296). Next lever is what to do after a red test, not how to get there.

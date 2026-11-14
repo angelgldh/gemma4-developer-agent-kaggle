@@ -73,22 +73,25 @@ class TraceSummary:
     timeline: list[str]
     final_message: str = ""
     tokens: int | None = None
-    text_turns: int = 0             # agent turns without a tool call (excluding the final answer)
+    text_turns: int = 0             # model replies without a tool call (excluding the final answer)
 
     @classmethod
     def from_file(cls, path: Path) -> TraceSummary:
         t = json.loads(Path(path).read_text())
         steps = t.get("steps", [])
-        calls, timeline, text_turns = [], [], 0
-        for s in steps:
+        calls, timeline = [], []
+        # One model reply is logged as several events (thinking, text, tool call) with the same elapsed_s.
+        replies: dict[object, bool] = {}   # reply key -> has a tool call (or is the final answer)
+        for i, s in enumerate(steps):
             if s.get("source") != "agent":
                 continue
             elapsed = (s.get("extra") or {}).get("elapsed_s")
             msg = s.get("message") or ""
             tcs = s.get("tool_calls") or []
             obs = s.get("observation")
+            key = elapsed if elapsed is not None else f"step{i}"
+            replies[key] = replies.get(key, False) or bool(tcs) or (s.get("extra") or {}).get("event_type") == "final"
             if not tcs:
-                text_turns += (s.get("extra") or {}).get("event_type") != "final"
                 timeline.append(f"- **t={elapsed:.0f}s** (text) {short(msg, 400)}" if elapsed else f"- (text) {short(msg, 400)}")
                 continue
             for tc in tcs:
@@ -100,6 +103,7 @@ class TraceSummary:
                     f"  - output: {parse_observation(obs)}"
                 )
         final = next((s.get("message") for s in reversed(steps) if (s.get("extra") or {}).get("event_type") == "final"), "")
+        text_turns = sum(not acted for acted in replies.values())
         return cls(calls, timeline, final, (t.get("final_metrics") or {}).get("total_tokens"), text_turns)
 
     @property

@@ -121,6 +121,20 @@ def test_behaviour_metrics(tmp_path: Path) -> None:
     assert t.saw_failing_tests is True
 
 
+def test_text_turns_count_model_replies_not_events(tmp_path: Path) -> None:
+    # The harness logs one model reply as several events (thinking, text, tool call) sharing elapsed_s.
+    steps = [
+        step(22.1, msg="Thinking about it.", event="thinking"),
+        step(22.1, msg="I'll grep first.", event="text"),
+        step(22.1, "run_command", {"command": "git grep -n foo"}),     # same reply: not a text-only turn
+        step(30.0, msg="Still planning.", event="thinking"),
+        step(30.0, msg="Let me plan more.", event="text"),              # a reply without a tool call: 1 turn
+        step(41.0, "submit_patch", {}),
+        step(42.0, msg="Done.", event="final"),
+    ]
+    assert TraceSummary.from_file(write_trace(tmp_path / "t.json", steps)).text_turns == 1
+
+
 def test_compare_accepts_several_runs_per_side_and_reports_behaviour(tmp_path: Path) -> None:
     a1 = _run(tmp_path / "A1", [{"instance_id": "t1", "resolved": "True", "tool_calls": 10, "duration_seconds": 60}])
     a2 = _run(tmp_path / "A2", [{"instance_id": "t2", "resolved": "False", "tool_calls": 28, "duration_seconds": 720}])

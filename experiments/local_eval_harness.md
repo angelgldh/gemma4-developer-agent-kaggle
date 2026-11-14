@@ -158,7 +158,12 @@ Results and learnings of every local and re-graded run are in `experiments/submi
   version of `gemma4-coding-agent-dec2026`, so experiments must never go there.
 - Checked locally before any push: every code cell compiles and lints clean when concatenated, and the settings,
   task-set, setup and run (DRY_RUN) cells ran against a simulated `/kaggle/input` for private dev24 (24), private
-  OOD-45 (31), public OOD-45 (44) and public dev12 with `sample_submission`. Not yet run on Kaggle.
+  OOD-45 (31), public OOD-45 (44) and public dev12 with `sample_submission`.
+- First runs (2026-11-13): CPU dry run (v3) passed; GPU run v4 = v2 on OOD-45, 31 tasks, 2.3 h wall time. Kaggle's
+  grade matched the local Docker re-grade on 31/31 (28 resolved). Download with `kaggle kernels output` into
+  `data/runs/<variant>_31b_<set>`; `grade_patches.py --source ood45` re-grades in ~20 min.
+- Untracked files in `/workspace` go into `submit_patch`'s diff: a local pytest segfault left a 10 MB `core` file
+  that broke `git apply` (great_tables_872/873, E4B). Local great_tables tests crash on the ARM image.
 
 ## Using it in the iteration cycle
 
