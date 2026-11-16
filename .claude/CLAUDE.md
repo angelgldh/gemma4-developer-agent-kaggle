@@ -29,8 +29,9 @@ Host: Google DeepMind. Repo is private. License for my code: Apache 2.0.
 - `experiments/variants/<name>/`: experiment bundles (full copy of `submission/` + `NOTES.md`)
 - `src/common/`: repo-wide constants (paths, competition ids, allowed models). Imported by both packages.
 - `src/utils/`: plain Python run with `.venv`: bundle validation/zip (`package.py`), run analysis (`analyze_run.py`), dataset upload. **Never imports swegemma or docker.**
+- `src/llm_judge/`: failure-mode labels per trace with Claude as judge (`.venv`; headless `claude -p` with the subscription login, never `ANTHROPIC_API_KEY`, never `--bare`): `codebook.py`, `judge_traces.py`, `prompts/judge_instructions.md`. Imports `utils`/`common`; `utils` never imports it.
 - `src/local_eval/`: everything touching the harness, run with `data/local_eval/venv`: `session.py` (HarnessSession), `task_source.py`, `wheelsets.py`, `run_recorder.py`, `sandbox_patches.py`, entry scripts `run_local.py`, `calibrate.py`, `grade_patches.py`, `make_task_set.py`
-- `tests/utils/`, `tests/local_eval/`: unit tests (the spec), synthetic fixtures only
+- `tests/utils/`, `tests/llm_judge/`, `tests/local_eval/`: unit tests (the spec), synthetic fixtures only
 - `kaggle_notebooks/`: notebooks that run on Kaggle: `debug_run` (private 31B bench), `eval_bench` (public-ready copy, unpublished), `submit`. One local notebook per Kaggle notebook; shared cells must stay identical (`tests/utils/test_notebooks.py`)
 - `notebooks/`: local exploration (EDA)
 - `data/`: competition data and every run output (gitignored, never commit)
@@ -45,6 +46,8 @@ Host: Google DeepMind. Repo is private. License for my code: Apache 2.0.
 | Results and learnings per version/experiment | `experiments/submissions_tracker.md` |
 | Deferred work | `experiments/backlog.md` |
 | Task sets (ids only) | `experiments/task_sets/*.txt` |
+| Failure-mode codebook (labels, fact checks) | `src/llm_judge/codebook.py` |
+| Judge seed labels (hand-checked) | `experiments/judge_results/seed_labels.jsonl` |
 
 ## Architecture rules (for all new code)
 - **No hardcoded values.** Paths, ids, limits, thresholds go in `src/common/constants.py` (repo-wide) or the package's `constants.py`. Per-task-source rules go in a source's `WheelPolicy`, not in code.

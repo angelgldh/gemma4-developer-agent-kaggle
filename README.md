@@ -21,6 +21,7 @@ gemma4-developer-agent-kaggle/
 │   ├── common/constants.py   #   Repo-wide constants (paths, competition ids, allowed models)
 │   ├── utils/                #   Plain Python (.venv): package.py (validate + zip), analyze_run.py, upload_dataset.py
 │   ├── local_eval/           #   Offline Mac eval harness (harness venv): Ollama + Docker sandbox
+│   ├── llm_judge/            #   Failure-mode labels per trace, Claude as judge (.venv; headless `claude -p`)
 │   └── check.sh              #   Lint + tests + bundle validation + harness self-check (run before commits/long runs)
 ├── tests/                    # Unit tests (the spec): tests/utils (.venv), tests/local_eval (harness venv)
 ├── notebooks/                # Local exploration (EDA)
@@ -31,6 +32,7 @@ gemma4-developer-agent-kaggle/
 ├── experiments/              # submissions_tracker.md (results per version), local_eval_harness.md (harness design),
 │   │                         # backlog.md (deferred work)
 │   ├── task_sets/            #   Task id lists (dev12, dev24, ...)
+│   ├── judge_results/        #   Seed labels for checking the LLM judge (seed_labels.jsonl)
 │   └── variants/             #   Experiment bundles: full copy of submission/ + NOTES.md
 ├── .githooks/pre-commit      # Blocks data/, weights/archives and secrets (git config core.hooksPath .githooks)
 └── data/                     # Competition data (gitignored, never commit)
@@ -134,7 +136,14 @@ $PY src/local_eval/run_local.py --bundle submission \
 $PY src/local_eval/grade_patches.py data/runs/<kaggle_debug_run>  # re-grade Kaggle patches in the calibrated sandbox
 python src/utils/analyze_run.py data/local_eval/runs/exp_A     # summary + per-task timelines + leakage audit
 python src/utils/analyze_run.py --compare data/local_eval/runs/exp_A data/local_eval/runs/exp_B
+python src/llm_judge/judge_traces.py data/local_eval/runs/exp_A      # failure-mode labels (Claude judge) -> analysis/failure_modes.md
+python src/llm_judge/judge_traces.py --compare data/local_eval/runs/exp_A data/local_eval/runs/exp_B
+python src/llm_judge/judge_traces.py --eval-seed                     # judge vs experiments/judge_results/seed_labels.jsonl
 ```
+
+In Claude Code, `/judge-run <run>` runs the judge and summarises the result. The judge uses your Claude Code login
+(never `ANTHROPIC_API_KEY`; it refuses to start if the key is set). Labels come from a fixed codebook
+(`src/llm_judge/codebook.py`); see `experiments/local_eval_harness.md` for the design.
 
 | Piece | File |
 |---|---|

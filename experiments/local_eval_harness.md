@@ -165,6 +165,61 @@ Results and learnings of every local and re-graded run are in `experiments/submi
 - Untracked files in `/workspace` go into `submit_patch`'s diff: a local pytest segfault left a 10 MB `core` file
   that broke `git apply` (great_tables_872/873, E4B). Local great_tables tests crash on the ARM image.
 
+## Failure-mode labels: Claude as judge (`src/llm_judge/`, 2026-11-14)
+
+Why: `analyze_run.py` counts behaviour (timeouts, cap hits, test runs) but not why a task failed. Before choosing
+between skills, sub-agents, budgets and LoRA we want every trace labelled from one fixed codebook, so the levers can
+be ranked by how many failures they would address.
+
+Design and decisions:
+- **Two layers.** Code measures facts (grade, calls, timeouts, pytest exits, files vs the reference). Claude labels the
+  root cause from a dossier: statement, facts, numbered timeline (one step per tool call or text-only reply), agent
+  patch, reference patch, hidden tests and their output. A label that contradicts a fact is kept but reported as a
+  conflict (the facts win). Kaggle runs are graded from `<run>/regraded/` when present.
+- **Codebook** (`codebook.py`, 34 labels in 10 phases). The approved 8-phase table, plus resolved efficiency labels and
+  `unclear`. Two labels were added while drafting the seed, from patterns the table missed:
+  - `flow_malformed_call`: missing or misspelled arguments, non-existent tools, tool calls written as text.
+    31B rich_3061 spent 7 calls on `write_file` without a required argument; E4B rich_3535 wrote its calls as JSON
+    text and made zero real calls.
+  - `verify_irrelevant_tests`: ran a passing test file that never exercises the change, and took it as verification
+    (3 of the v3b seed tasks).
+- **Headless `claude -p`** with `--json-schema` (output format built from the codebook), `--tools ""`,
+  `--system-prompt-file` (instructions + codebook), `--no-session-persistence`, run from a temp dir (no repo
+  CLAUDE.md or memory).
+  - Never `--bare`: it authenticates only with `ANTHROPIC_API_KEY`.
+  - The script refuses to start if that key is set.
+  - Binary: `$CLAUDE_BIN`, `claude` on PATH, `$CLAUDE_CODE_EXECPATH`, or the newest VS Code extension build.
+- Cached per task by codebook version + dossier hash. Default model sonnet, `--escalate` re-judges low-confidence or
+  conflicting results with opus. One call: ~5 s for a ~28k-char dossier.
+- **Seed set** (`experiments/judge_results/seed_labels.jsonl`, 20 tasks).
+  - Taken from dev runs only: 7 from v2 31B dev12, 9 from v2 E4B, 4 from v3b E4B. No OOD-45 tasks.
+  - Drafted by Claude in-session before the judge saw those tasks, and checked against the facts.
+  - `reviewed: false` until the user reviews them. Until then, judge agreement with Claude-drafted seeds overstates
+    real agreement.
+- Rules: OOD-45 labels are for reporting only (held out). The judge sees answers, so its labels drive general changes
+  only, never task-specific hints.
+
+- **Judge vs seed (20 tasks, sonnet):**
+
+  | Round | Primary | Phase | fixable_by | Secondary (Jaccard) | Fact conflicts (60 tasks) |
+  |---|---|---|---|---|---|
+  | 1: first instructions | 50% | 60% | 60% | 0.32 | 8 |
+  | 2: revised once | 60% | 65% | 65% | 0.39 | 1 |
+
+  Round 1 showed three judge habits: `understand_misread_spec` for almost any wrong change, "never tested" as the
+  primary label when a code mistake came first, and "call cap" when malformed calls had used up the budget. It also
+  showed two wrong fact rules: "ignored failure" required our `PYTEST_EXIT` marker, and "never tested" counted
+  checks run before any edit (now `checks_after_first_edit`). The single revision (general wording, no task names)
+  fixed these. On 3 of the 8 remaining disagreements (requests_7328, fastapi_14986, httpx_3672) the judge's reading
+  of the statement looks better than the seed's. The seed was left as drafted for the user's review.
+- **First findings (unresolved tasks, primary phase):**
+  - v2 E4B dev24 (19 failures): locate 6, budget 4, fix 4, understand 3.
+  - v3b E4B dev24 (19 failures): locate 9, fix 5, edit 3, budget 1 (the budget failures are gone, mostly turned into
+    locate errors).
+  - v2 31B dev12 (6 failures): explore 3, understand, budget, fix 1 each. 31B fails by over-exploring (call cap);
+    E4B fails by editing the wrong place.
+  - Most common secondary on E4B: `verify_irrelevant_tests` (7-8 tasks) and `verify_ignored_failure` (5-6).
+
 ## Using it in the iteration cycle
 
 1. Idea (from failure labels of the last run) → 2. variant bundle (one change) → 3. overnight A/B on the dev set →
