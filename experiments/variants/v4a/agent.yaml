@@ -1,0 +1,20 @@
+name: swe_agent_v4a
+description: Single coding agent that follows a five-step routine (read, locate, minimal edit, verify from /tmp, review and submit), with one skill per step.
+model: gemma-4-31b-it-qat-w4a16-ct
+instruction: !include prompts/system.md
+tools:
+  - run_command
+  - read_file
+  - edit_file
+  - write_file
+  - get_status
+  - submit_patch
+  - get_code_neighbors
+  - search_similar_code
+  - get_code_subgraph
+skills:
+  - skills/step2-locate-code-with-grep-and-graph-tools
+  - skills/step3-make-minimal-safe-edit
+  - skills/step4-verify-change-with-targeted-tests-in-tmp
+  - skills/step5-review-patch-and-submit
+generate_content_config: !include configs/sampling.yaml
