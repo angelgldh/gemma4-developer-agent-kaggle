@@ -6,7 +6,9 @@ Per-task-source rules (which wheels a task gets, which tasks are excluded) live 
 
 from __future__ import annotations
 
-from common.constants import DATA_DIR, OOD45_KAGGLE_DATASET
+from common.constants import DATA_DIR, OOD45_DIR, OOD45_KAGGLE_DATASET
+from common.constants import OOD45_TASKS_FILE as OOD45_TASKS_FILE  # re-exported (local_eval reads C.<name>)
+from common.constants import REGRADED_SUBDIR as REGRADED_SUBDIR  # re-exported
 
 # ---- folders (all under data/, gitignored) ---------------------------------------------------------------------
 LOCAL_EVAL_DIR = DATA_DIR / "local_eval"
@@ -17,17 +19,14 @@ EXTRA_WHEELS_DIR = LOCAL_EVAL_DIR / "zk_wheels"         # zbigniewkirchner/gemma
 ZK_GOLD_CHECK_CSV = EXTRA_WHEELS_DIR / "gold_patch_check.csv"
 ZK_GOLD_COLUMN = "gold_passes_scorer_like"
 CALIBRATION_RESULTS = "results.csv"
-REGRADED_SUBDIR = "regraded"                            # grade_patches.py writes <run>/regraded/
 DEFAULT_CALIBRATION = "full_v1"                         # calibrate.py run that defines "calibrated" public tasks
 
 # ---- OOD-45 held-out source (rodrigospalma/ood45-bugfix-split, CC BY 4.0) ---------------------------------------
 OOD45_DATASET = OOD45_KAGGLE_DATASET
-OOD45_DIR = DATA_DIR / "ood45"
 OOD45_RAW_DIR = OOD45_DIR / "meta"                       # dataset files as downloaded (tasks.jsonl, wheels/, ...)
 OOD45_SNAPSHOTS_DIR = OOD45_DIR / "snapshots"
 OOD45_WHEEL_HOUSE = OOD45_DIR / "wheels" / "house"
 OOD45_WHEEL_SET = "x86_64-cp313"                         # matches the Docker sandbox image
-OOD45_TASKS_FILE = OOD45_DIR / "tasks.jsonl"             # converted: swegemma fields, rewritten statements only
 OOD45_FLAGS_FILE = OOD45_DIR / "task_flags.json"         # env_overlay / interface_hint / spec_added ... per task
 OOD45_CALIBRATION = "ood45_v1"
 

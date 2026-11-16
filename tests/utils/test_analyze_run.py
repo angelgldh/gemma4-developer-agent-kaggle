@@ -67,6 +67,9 @@ def test_leak_patterns_flag_answers_and_host_paths() -> None:
 
 def test_helpers() -> None:
     assert diff_files("--- a/x.py\n+++ b/x.py\n+++ b/y/z.py\n") == ["x.py", "y/z.py"]
+    # binary files (e.g. a core dump) have a `diff --git` header but no `+++` line
+    assert diff_files("diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\ndiff --git a/core b/core\nGIT binary patch\n") \
+        == ["x.py", "core"]
     assert short("abcdef", 3) == "abc … [6 chars]"
 
 

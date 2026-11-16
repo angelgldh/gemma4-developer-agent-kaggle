@@ -19,10 +19,16 @@ GRAPHS_DIR = DATA_DIR / "graphs"
 EMBEDDINGS_DIR = DATA_DIR / "embeddings"
 COMPETITION_WHEELS_DIR = DATA_DIR / "wheels"
 SANDBOX_SCRIPTS_DIR = DATA_DIR / "sandbox"           # the competition's container setup script (setup.py)
+OOD45_DIR = DATA_DIR / "ood45"                      # OOD-45 held-out source, converted for the local harness
+OOD45_TASKS_FILE = OOD45_DIR / "tasks.jsonl"        # swegemma fields, rewritten (g1) statements only
 
 # ---- bundle and run file names ---------------------------------------------------------------------------------
 EVAL_CONFIG_NAMES = ("eval_config.yaml", "eval_config.yml")
 KAGGLE_DEBUG_SUBDIR = "debug_out"                   # Kaggle debug runs nest summary.csv + patches/ here
+TASK_RESULTS_SUBDIR = "task_results"                # local runs: full TaskResult per task (incl. test_output)
+PATCHES_SUBDIR = "patches"
+TEST_OUTPUTS_SUBDIR = "test_outputs"                # grading output per task (<id>.txt)
+REGRADED_SUBDIR = "regraded"                        # grade_patches.py writes <run>/regraded/
 
 # ---- competition -------------------------------------------------------------------------------------------------
 KAGGLE_OWNER = "angelgldh"

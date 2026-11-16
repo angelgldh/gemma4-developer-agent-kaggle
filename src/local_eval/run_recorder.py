@@ -15,6 +15,8 @@ import json
 import shutil
 from pathlib import Path
 
+from common.constants import PATCHES_SUBDIR, TASK_RESULTS_SUBDIR, TEST_OUTPUTS_SUBDIR
+
 
 def to_jsonable(obj: object) -> object:
     """Dump a TaskResult (pydantic model, dataclass or plain object) without losing fields."""
@@ -30,9 +32,9 @@ def to_jsonable(obj: object) -> object:
 
 
 class RunRecorder:
-    TASK_RESULTS = "task_results"
-    PATCHES = "patches"
-    TEST_OUTPUTS = "test_outputs"
+    TASK_RESULTS = TASK_RESULTS_SUBDIR
+    PATCHES = PATCHES_SUBDIR
+    TEST_OUTPUTS = TEST_OUTPUTS_SUBDIR
 
     def __init__(self, run_dir: Path, fields: list[str], summary_name: str = "summary.csv") -> None:
         self.run_dir = Path(run_dir)

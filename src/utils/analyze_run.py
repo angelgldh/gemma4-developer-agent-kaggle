@@ -51,17 +51,17 @@ def short(text: object, n: int = C.EXCERPT_CHARS) -> str:
     return s if len(s) <= n else s[:n] + f" … [{len(s)} chars]"
 
 
-def parse_observation(obs: object) -> str:
-    """Tool outputs are JSON strings inside {'content': ...}; pull out the useful part."""
+def parse_observation(obs: object, n: int = C.OBSERVATION_CHARS) -> str:
+    """Tool outputs are JSON strings inside {'content': ...}; pull out the useful part (each field cut to n chars)."""
     content = obs.get("content") if isinstance(obs, dict) else obs
     try:
         data = json.loads(content) if isinstance(content, str) else content
     except (json.JSONDecodeError, TypeError):
-        return short(content, 400)
+        return short(content, n)
     if isinstance(data, dict):
-        parts = [f"{key}={short(data[key], 400)}" for key in C.OBSERVATION_KEYS if data.get(key) not in ("", None)]
-        return " | ".join(parts) or short(data, 400)
-    return short(data, 400)
+        parts = [f"{key}={short(data[key], n)}" for key in C.OBSERVATION_KEYS if data.get(key) not in ("", None)]
+        return " | ".join(parts) or short(data, n)
+    return short(data, n)
 
 
 # ---- one trace -------------------------------------------------------------------------------------------------

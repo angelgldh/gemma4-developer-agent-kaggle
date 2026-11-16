@@ -9,7 +9,15 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from common.constants import EVAL_CONFIG_NAMES, KAGGLE_DEBUG_SUBDIR, REPO_ROOT
+from common.constants import (
+    EVAL_CONFIG_NAMES,
+    KAGGLE_DEBUG_SUBDIR,
+    PATCHES_SUBDIR,
+    REGRADED_SUBDIR,
+    REPO_ROOT,
+    TASK_RESULTS_SUBDIR,
+    TEST_OUTPUTS_SUBDIR,
+)
 
 
 # ---- git / provenance ----------------------------------------------------------------------------------------------
@@ -42,8 +50,10 @@ def read_id_file(path: Path) -> list[str]:
 
 
 def diff_files(diff: str) -> list[str]:
-    """Files a unified diff changes (its `+++ b/` lines)."""
-    return re.findall(r"^\+\+\+ b/(\S+)", diff or "", re.M)
+    """Files a unified diff changes, in order: `diff --git a/x b/<file>` headers and `+++ b/<file>` lines (binary
+    files such as a core dump have only the header)."""
+    found = re.findall(r"^(?:diff --git a/\S+ b/(\S+)|\+\+\+ b/(\S+))", diff or "", re.M)
+    return list(dict.fromkeys(a or b for a, b in found))
 
 
 def as_bool(cell: object) -> bool:
@@ -81,7 +91,18 @@ class RunLayout:
 
     @property
     def patches_dir(self) -> Path:
-        return self.base / "patches"
+        return self.base / PATCHES_SUBDIR
+
+    @property
+    def regraded_dir(self) -> Path:
+        return self.run / REGRADED_SUBDIR
+
+    def task_result(self, task_id: str) -> Path:
+        """Local runs only: the full TaskResult JSON (includes the grading test_output)."""
+        return self.base / TASK_RESULTS_SUBDIR / f"{task_id}.json"
+
+    def regraded_test_output(self, task_id: str) -> Path:
+        return self.regraded_dir / TEST_OUTPUTS_SUBDIR / f"{task_id}.txt"
 
     def trace(self, task_id: str) -> Path:
         return self.run / "results" / "traces" / f"trace_{task_id}.json"

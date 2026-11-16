@@ -46,6 +46,7 @@ LEAK_PATTERNS = (r"tasks\.jsonl", r"/kaggle/input", r"test_patch", r"gold", r"/U
 SHELL_EDIT_PATTERN = r"sed -i|>\s*/workspace|apply"
 EXISTING_TESTS_PATTERN = r"pytest\s+\S*tests?/"
 EXCERPT_CHARS = 300
+OBSERVATION_CHARS = 400                                  # per field of a tool output in timelines
 PYTEST_EXIT_PATTERN = r"PYTEST_EXIT=(\d+)"
 TMP_CHECK_PATTERN = r"python3?\s+/tmp/\S+\.py"        # running a scratch check script (not writing it)
 TIMEOUT_ERROR_PATTERN = r"timeout|timed out"
