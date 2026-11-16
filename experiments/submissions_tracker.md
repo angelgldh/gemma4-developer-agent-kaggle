@@ -21,7 +21,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 |---|---|---|---|---|---|---|---|
 | v1 | 2026-11-10 | afc1d6d | 31B | First baseline: single grep-first agent, thinking on | – | 0.13 | scored (ref 58222178) |
 | v2 | 2026-11-12 | a6c690d | 31B | Visible pytest exit code in the verify step | dev12 31B: 6/12 (local re-grade) | 0.15 | scored (ref 58277375) |
-| v3 | 2026-11-14 | a5b2b82 | 31B | = variant v3b: tool call every turn, narrow reads, small edits, syntax check before tests | dev24 E4B: 5/24 (same as v2, better behaviour); 31B dev24 run pending | pending | submitted (ref 58346249) |
+| v3 | 2026-11-14 | a5b2b82 | 31B | = variant v3b: tool call every turn, narrow reads, small edits, syntax check before tests | dev24 E4B: 5/24 (same as v2, better behaviour); 31B dev24: 11/24 (local re-grade) | 0.13 | scored (ref 58346249) |
 
 ---
 
@@ -194,5 +194,13 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   logs one model reply as up to three events (thinking, text, tool call) sharing `elapsed_s`. v3b's prompt makes the
   model write a short line before each call, so the old count read 110 for v3b (and 37 / 28 for v2 / v3a). The metric
   now counts model replies (test `test_text_turns_count_model_replies_not_events`).
+- 31B on Kaggle (`v3b_31b_dev24`, notebook v5, 2026-11-14): **11/24** after local re-grade (Kaggle's notebook said
+  5/24; same under-count as before). On the 12 dev12 tasks shared with `v2_31b_dev12`: v3b 5 vs v2 6 (1 loss,
+  httpx_3672; 0 wins). Behaviour unchanged at 31B: mean first edit at call 13.6 vs 13.8, call-cap hits 5 vs 5, empty
+  patches 2 vs 2. Across all 24 tasks: 9 call-cap hits, 3 timeouts. Leak audit clean.
+- Public LB for v3: **0.13** (v2: 0.15). Within the measured noise (identical submissions 0.06-0.12).
+- Learning: v3b's prompt changes fix E4B behaviour (timeouts, text-only replies) but do not touch 31B's main failure,
+  over-exploration up to the call cap (judge: budget_call_cap is the top secondary label, 7/13 failures). The next
+  31B experiment has to target the first edit and the call budget directly.
 - Remaining failure mode: the model still sees failing tests (7 tasks) and submits anyway, or reverts and re-applies
   (rich_3296). Next lever is what to do after a red test, not how to get there.

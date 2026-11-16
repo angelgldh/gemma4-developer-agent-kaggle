@@ -146,3 +146,34 @@ def test_compare_accepts_several_runs_per_side_and_reports_behaviour(tmp_path: P
     cmp = RunAnalysis.compare([a1, a2], [b])
     assert cmp.common == ["t1", "t2"] and cmp.wins == ["t2"]
     assert "hit call cap" in cmp.render() and "behaviour" in cmp.render().lower()
+
+
+# ---- skill and graph usage (v4a staged routine) ---------------------------------------------------------------------
+SKILL_STEPS = [
+    step(3, "load_skill", {"skill_name": "step2-locate-code-with-grep-and-graph-tools"}),
+    step(6, "run_skill_script", {"skill_name": "step2-locate-code-with-grep-and-graph-tools",
+                                 "file_path": "scripts/outline_file.py", "args": ["pkg/a.py"]}),
+    step(9, "search_similar_code", {"query": "parse"}),
+    step(12, "load_skill", {"skill_name": "step3-make-minimal-safe-edit"}),
+    step(12, "load_skill", {"skill_name": "step3-make-minimal-safe-edit"}),          # loaded twice: counted once
+    step(40, "edit_file", {"filepath": "a.py", "old_string": "x", "new_string": "y"}),
+    step(50, "submit_patch", {}),
+]
+
+
+def test_skill_and_graph_usage(tmp_path: Path) -> None:
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", SKILL_STEPS))
+    assert t.skills_loaded == ["step2-locate-code-with-grep-and-graph-tools", "step3-make-minimal-safe-edit"]
+    assert t.skill_script_calls == 1 and t.graph_calls == 1
+    assert t.first_edit_call == 6 and t.first_edit_seconds == 40
+
+
+def test_behaviour_reports_skill_usage(tmp_path: Path) -> None:
+    run = _run(tmp_path / "r", [{"instance_id": "a", "resolved": "False", "tool_calls": "7", "duration_seconds": "60"},
+                                {"instance_id": "b", "resolved": "False", "tool_calls": "4", "duration_seconds": "60"}])
+    write_trace(run / "results" / "traces" / "trace_a.json", SKILL_STEPS)
+    write_trace(run / "results" / "traces" / "trace_b.json", STEPS)
+    b = RunAnalysis(run).behaviour(["a", "b"])
+    assert b["tasks that loaded a skill"] == 1 and b["mean skills loaded"] == 1.0
+    assert b["tasks that ran a skill script"] == 1 and b["tasks using graph tools"] == 1
+    assert b["mean seconds to first edit"] == 27.5          # (40 + 15) / 2

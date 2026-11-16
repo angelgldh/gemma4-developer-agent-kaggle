@@ -15,7 +15,8 @@ gemma4-developer-agent-kaggle/
 │   ├── configs/              #   Generation settings (e.g. sampling.yaml), loaded via !include
 │   ├── prompts/              #   System prompts (.md) for the main agent and sub-agents
 │   ├── sub_agents/           #   Sub-agent YAML configs (e.g. a read-only code analyzer)
-│   ├── skills/               #   Optional ADK skills, one folder per skill with a SKILL.md
+│   ├── skills/               #   ADK skills: skills/<name>/SKILL.md (+ scripts/*.py run in the sandbox); name = folder,
+│   │                         #   kebab-case <= 64 chars, starts with its step (e.g. step4-verify-...)
 │   └── adapters/             #   Optional LoRA adapters (weights gitignored, trained on Kaggle)
 ├── src/                      # Tooling, never shipped in the submission (installed editable: `pip install -e .`)
 │   ├── common/constants.py   #   Repo-wide constants (paths, competition ids, allowed models)
@@ -140,6 +141,10 @@ python src/llm_judge/judge_traces.py data/local_eval/runs/exp_A      # failure-m
 python src/llm_judge/judge_traces.py --compare data/local_eval/runs/exp_A data/local_eval/runs/exp_B
 python src/llm_judge/judge_traces.py --eval-seed                     # judge vs experiments/judge_results/seed_labels.jsonl
 ```
+
+Skill scripts (`<bundle>/skills/*/scripts/*.py`) are tested by `tests/bundles/test_skill_scripts.py`, which finds them
+in `submission/` and every variant and runs each on a synthetic git repo (standard library only; they find the repo
+from `--repo`, else `$PWD`, else `/workspace`).
 
 In Claude Code, `/judge-run <run>` runs the judge and summarises the result. The judge uses your Claude Code login
 (never `ANTHROPIC_API_KEY`; it refuses to start if the key is set). Labels come from a fixed codebook

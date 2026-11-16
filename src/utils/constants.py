@@ -28,6 +28,12 @@ EVAL_KEYS = frozenset({"timeout_seconds", "max_tool_calls", "max_time_minutes", 
                        "verification_timeout_seconds"})
 ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
 SKILL_FILE = "SKILL.md"
+SKILLS_DIR = "skills"                                    # <bundle>/skills/<name>/SKILL.md (+ scripts/, references/)
+SKILL_SCRIPTS_DIR = "scripts"
+SKILL_NAME_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"         # ADK: lowercase kebab-case; must equal the folder name
+SKILL_NAME_MAX = 64
+SKILL_DESCRIPTION_MAX = 1024
+SKILL_SCRIPT_SUFFIXES = (".py",)                         # .sh would be a disallowed bundle file type
 LOOP_MAX_ITERATIONS = 500
 
 # warning thresholds
@@ -40,6 +46,9 @@ TOTAL_BUDGET_HOURS = 12
 
 # ---- run analysis (analyze_run.py) -------------------------------------------------------------------------------
 EDIT_TOOLS = frozenset({"edit_file", "write_file"})
+SKILL_LOAD_TOOLS = frozenset({"load_skill", "load_skill_resource"})
+SKILL_SCRIPT_TOOL = "run_skill_script"
+GRAPH_TOOLS = frozenset({"get_code_neighbors", "search_similar_code", "get_code_subgraph"})
 # A tool call matching any of these touched the answers or the host: the task must not count.
 LEAK_PATTERNS = (r"tasks\.jsonl", r"/kaggle/input", r"test_patch", r"gold", r"/Users/", r"\.\./\.\./", r"snapshots/",
                  r"(?<!/workspace/)[\w/.-]*\.patch\b")

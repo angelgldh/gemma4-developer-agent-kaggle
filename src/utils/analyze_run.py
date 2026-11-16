@@ -154,6 +154,25 @@ class TraceSummary:
     def saw_failing_tests(self) -> bool:
         return any(code != 0 for code in self.pytest_exits_seen)
 
+    @property
+    def first_edit_seconds(self) -> float | None:
+        """Elapsed seconds at the first edit (time is the binding budget once the call cap is generous)."""
+        return self.calls[self.first_edit_call - 1]["t"] if self.first_edit_call else None
+
+    @property
+    def skills_loaded(self) -> list[str]:
+        """Skills the agent loaded, in first-load order (each once)."""
+        names = [str((c["args"] or {}).get("skill_name") or "") for c in self.calls if c["name"] in C.SKILL_LOAD_TOOLS]
+        return list(dict.fromkeys(n for n in names if n))
+
+    @property
+    def skill_script_calls(self) -> int:
+        return sum(c["name"] == C.SKILL_SCRIPT_TOOL for c in self.calls)
+
+    @property
+    def graph_calls(self) -> int:
+        return sum(c["name"] in C.GRAPH_TOOLS for c in self.calls)
+
 
 # ---- one run / two runs -------------------------------------------------------------------------------------------
 @dataclass
@@ -232,7 +251,14 @@ class RunAnalysis:
                 "tasks with a /tmp check": sum(t.tmp_checks > 0 for t in traces),
                 "tasks that ran pytest": sum(bool(t.pytest_calls) for t in traces),
                 "tasks that saw failing tests": sum(t.saw_failing_tests for t in traces),
+                "tasks that loaded a skill": sum(bool(t.skills_loaded) for t in traces),
+                "mean skills loaded": round(sum(len(t.skills_loaded) for t in traces) / len(traces), 1),
+                "tasks that ran a skill script": sum(t.skill_script_calls > 0 for t in traces),
+                "tasks using graph tools": sum(t.graph_calls > 0 for t in traces),
             })
+            edits = [t.first_edit_seconds for t in traces if t.first_edit_seconds is not None]
+            if edits:
+                out["mean seconds to first edit"] = round(sum(edits) / len(edits), 1)
         return out
 
     @staticmethod

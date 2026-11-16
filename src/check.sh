@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run before every commit and before any long local run:  bash src/check.sh
-#   1. ruff (lint)                                   .venv
-#   2. unit tests: utils + llm_judge in .venv, local_eval in the harness venv
+#   1. ruff (lint): src, tests, and the skill scripts shipped in bundles   .venv
+#   2. unit tests: utils + llm_judge + bundles (skill scripts) in .venv, local_eval in the harness venv
 #   3. bundle validation: submission/ and every experiments/variants/*
 #   4. harness self-check: every swegemma symbol sandbox_patches.py patches still exists
 # Exits non-zero on the first failing step.
@@ -14,10 +14,10 @@ HARNESS=data/local_eval/venv/bin/python
 step() { printf '\n== %s\n' "$*"; }
 
 step "ruff"
-.venv/bin/ruff check src tests
+.venv/bin/ruff check src tests submission experiments/variants
 
-step "unit tests (utils + llm_judge, .venv)"
-$VENV -m pytest tests/utils tests/llm_judge -p no:warnings
+step "unit tests (utils + llm_judge + bundles, .venv)"
+$VENV -m pytest tests/utils tests/llm_judge tests/bundles -p no:warnings
 
 step "unit tests (local_eval, harness venv)"
 $HARNESS -m pytest tests/local_eval -p no:warnings

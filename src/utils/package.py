@@ -67,6 +67,7 @@ class BundleValidator:
         self.report = Report()
         self.models: set[str] = set()
         self._seen: set[Path] = set()
+        self._declared_skills: set[Path] = set()
 
     # ---- public ---------------------------------------------------------------------------------------------------
     def validate(self) -> ValidationResult:
@@ -78,6 +79,7 @@ class BundleValidator:
         self._check_agent(self.load_yaml(roots[0]), roots[0], is_root=True)
         if len(self.models) > 1:
             self.report.error(f"all agents must share one base model, found {sorted(self.models)}")
+        self._check_undeclared_skills()
         evals = self._check_eval_config()
         return ValidationResult(self.report, files,
                                 {"models": self.models, "eval": evals, "root_config": roots[0].name})
@@ -238,11 +240,48 @@ class BundleValidator:
                 self._check_agent(t, path)  # inline agent
         if is_root and "submit_patch" not in names:
             self.report.warn(f"{where}: no submit_patch tool (harness will still capture the working-tree diff)")
-        if "search_similar_code" in names:
-            self.report.warn(f"{where}: search_similar_code can return >100k chars and overflow the context")
         for s in cfg.get("skills") or []:
-            if not (self.root / s / C.SKILL_FILE).is_file():
-                self.report.error(f"{where}: skill {s!r} has no {C.SKILL_FILE}")
+            self._check_skill(s, where)
+
+    # ---- skills ---------------------------------------------------------------------------------------------------
+    def _check_skill(self, rel: str, where: str) -> None:
+        """ADK rules: SKILL.md frontmatter with name (= folder, kebab-case, <= 64) and description (1-1024)."""
+        folder = (self.root / rel).resolve()
+        if not folder.is_relative_to(self.root):
+            self.report.error(f"{where}: skill path escapes the submission: {rel!r}")
+            return
+        md = folder / C.SKILL_FILE
+        if not md.is_file():
+            self.report.error(f"{where}: skill {rel!r} has no {C.SKILL_FILE}")
+            return
+        self._declared_skills.add(folder)
+        m = re.match(r"^---\s*\n(.*?)\n---\s*(\n|$)", md.read_text(encoding="utf-8"), re.S)
+        try:
+            front = yaml.safe_load(m.group(1)) if m else None
+        except yaml.YAMLError:
+            front = None
+        if not isinstance(front, dict):
+            self.report.error(f"{rel}/{C.SKILL_FILE}: needs YAML frontmatter between --- lines")
+            return
+        name, desc = str(front.get("name") or ""), str(front.get("description") or "")
+        if name != folder.name:
+            self.report.error(f"{rel}: skill name {name!r} does not match its folder {folder.name!r}")
+        if not re.match(C.SKILL_NAME_PATTERN, name):
+            self.report.error(f"{rel}: skill name {name!r} must be lowercase kebab-case (a-z, 0-9, hyphens)")
+        if len(name) > C.SKILL_NAME_MAX:
+            self.report.error(f"{rel}: skill name is {len(name)} chars (max {C.SKILL_NAME_MAX})")
+        if not 1 <= len(desc) <= C.SKILL_DESCRIPTION_MAX:
+            self.report.error(f"{rel}: skill description must be 1-{C.SKILL_DESCRIPTION_MAX} chars (has {len(desc)})")
+        scripts = folder / C.SKILL_SCRIPTS_DIR
+        for f in sorted(scripts.rglob("*")) if scripts.is_dir() else []:
+            if f.is_file() and f.suffix not in C.SKILL_SCRIPT_SUFFIXES:
+                self.report.error(f"{rel}: scripts/ may only hold .py files: {f.name}")
+
+    def _check_undeclared_skills(self) -> None:
+        skills_root = self.root / C.SKILLS_DIR
+        for md in sorted(skills_root.glob(f"*/{C.SKILL_FILE}")) if skills_root.is_dir() else []:
+            if md.parent.resolve() not in self._declared_skills:
+                self.report.warn(f"skill folder {md.parent.relative_to(self.root)} is not declared by any agent")
 
     def _check_sub_config(self, rel: str | None, parent: Path) -> None:
         where = str(parent.relative_to(self.root))

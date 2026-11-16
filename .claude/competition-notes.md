@@ -124,7 +124,7 @@ run_command, submit_patch (free, ends the session when the turn finishes), get_s
 ## Community findings (public Kaggle notebooks, read Nov 10, 2026; claims by others, verify before relying)
 Sources: zhukovoleksiy/gemma-4-walkthrough-findings-submission, verracodeguacas/gemma-4-agent-budget-fit-single-agent, dmitriigluzdov "Measure Before You Tune", forum thread 746250 (129-task study).
 - Graph tools: no measured benefit (single agent with/without analyzer and graph tools ~equal); "discouraged" in the Budget-Fit recipe. Only `calls` edges; **async functions missing entirely** (most of fastapi's request path); `edge_type` exact-match lowercase; embeddings dominated by one direction (we confirmed: random-pair cosine median 0.94).
-- **Danger**: `search_similar_code` returns full node source uncapped (100k+ chars for e.g. `FastAPI`), overflowing context -> uncaught error -> the task's patch is LOST even after submit_patch.
+- **Danger (older harness)**: `search_similar_code` returned full node source uncapped (100k+ chars for e.g. `FastAPI`), overflowing context and losing the patch. In swegemma 0.2.11 (our wheelhouse, checked in `swegemma/tools/graph.py` on Nov 16, 2026) every graph tool caps its output at `max_stdout_chars` (5,000).
 - Thinking on is the biggest single effect: 23/129 resolved with thinking off vs 48-51 with thinking on (budgets 2k/4k/6k similar; temp 0.4 and 1.0 best). Only `thinking_budget: 0` disables thinking (since wheelhouse 29); a default 4096 budget is merged in.
 - Budgets: tasks run sequentially; 12 h overrun = submission error. Per-task caps 5-9 min measure flat. Public recipe: ~7-8 min, 28 tool calls, edit by call ~12 (no edit by call 12 -> 87% fail), submit by ~20.
 - `timeout_seconds` is ALSO the scoring pytest timeout (Phase 2) -> keep >= ~240 s or slow test files (requests ~100 s) fail correct patches.
@@ -174,3 +174,15 @@ Sources: zhukovoleksiy/gemma-4-walkthrough-findings-submission, verracodeguacas/
 - Why: SubprocessManager creates the per-task venv from the HOST interpreter with `system_site_packages=True` (inherits the harness env), and `install_test_dependencies` returns immediately for subprocess sandboxes. The real (Docker) sandbox = python:3.13-slim + `pytest pytest-timeout==2.1.0 typer pdm-backend setuptools wheel poetry-core hatchling flit-core editables` + shims imp.py/telnetlib.py + `data/sandbox/setup.py --fast-path <repo>` (deps from pyproject/requirements, editable install, pytest.ini/conftest). That is the gap to close for a scorer-like local sandbox.
 
 - Full plan and status of the offline eval harness: `experiments/local_eval_harness.md`.
+
+## Skills at runtime (google-adk 1.36 / swegemma 0.2.11, read Nov 16, 2026)
+- `skills: [skills/<name>]` in an agent YAML. ADK requires frontmatter `name` = folder name, lowercase kebab-case,
+  <= 64 chars; `description` 1-1024 chars. The model sees only name + description (`<available_skills>`) and calls
+  `load_skill` / `load_skill_resource` / `run_skill_script` (added automatically).
+- `run_skill_script(skill_name, file_path, args=[...])` accepts `scripts/x.py` or `x.py`. Python scripts run via
+  `python3` in the task sandbox through the normal command path, but ADK's wrapper first `chdir`s into a temp dir
+  holding the skill files: scripts must locate the repo themselves (`$PWD` still points at the workspace).
+  The executor checks the budget before running; the wrapper writes `.adk_exec_<id>.py` into the workspace for the
+  duration of the call (removed afterwards).
+- `.sh` scripts are supported by ADK but `.sh` is not an allowed bundle file type: Python only.
+

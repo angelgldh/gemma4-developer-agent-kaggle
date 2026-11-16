@@ -103,3 +103,48 @@ def test_build_zip_has_files_at_root(tmp_path: Path) -> None:
     out = tmp_path / "s.zip"
     build_zip(bundle, result.files, out)
     assert set(zipfile.ZipFile(out).namelist()) == {"agent.yaml", "eval_config.yaml", "prompts/system.md"}
+
+
+# ---- skills (ADK: folder name = frontmatter name, lowercase kebab-case <= 64, description 1-1024) -------------------
+SKILL_AGENT = AGENT + "skills: [skills/step2-locate-code]\n"
+
+
+def skill_md(name: str = "step2-locate-code", description: str = "Use at step 2, when locating code.") -> str:
+    return f"---\nname: {name}\ndescription: {description}\n---\n\n# Locate\n\nDo this.\n"
+
+
+def test_valid_skill_passes(tmp_path: Path) -> None:
+    make_bundle(tmp_path, agent=SKILL_AGENT, extra={"skills/step2-locate-code/SKILL.md": skill_md(),
+                                                    "skills/step2-locate-code/scripts/outline_file.py": "print(1)\n"})
+    result = BundleValidator(tmp_path).validate()
+    assert result.report.errors == [] and not any("skill" in w for w in result.report.warnings)
+    assert "outline_file.py" in {f.name for f in result.files}
+
+
+@pytest.mark.parametrize("md,expected", [
+    (skill_md(name="other-name"), "does not match its folder"),
+    (skill_md(name="Step2_Locate"), "kebab-case"),
+    (skill_md(description=""), "description"),
+    (skill_md(description="x" * 1025), "description"),
+    ("# no frontmatter\n", "frontmatter"),
+])
+def test_bad_skill_frontmatter(tmp_path: Path, md: str, expected: str) -> None:
+    make_bundle(tmp_path, agent=SKILL_AGENT, extra={"skills/step2-locate-code/SKILL.md": md})
+    assert any(expected in e for e in errors(tmp_path)), errors(tmp_path)
+
+
+def test_skill_name_too_long(tmp_path: Path) -> None:
+    name = "step2-" + "a" * 60
+    make_bundle(tmp_path, agent=AGENT + f"skills: [skills/{name}]\n", extra={f"skills/{name}/SKILL.md": skill_md(name)})
+    assert any("64" in e for e in errors(tmp_path))
+
+
+def test_skill_scripts_must_be_python(tmp_path: Path) -> None:
+    make_bundle(tmp_path, agent=SKILL_AGENT, extra={"skills/step2-locate-code/SKILL.md": skill_md(),
+                                                    "skills/step2-locate-code/scripts/notes.txt": "x"})
+    assert any("scripts/ may only hold .py" in e for e in errors(tmp_path))
+
+
+def test_undeclared_skill_folder_warns(tmp_path: Path) -> None:
+    make_bundle(tmp_path, extra={"skills/step9-unused/SKILL.md": skill_md("step9-unused")})
+    assert any("step9-unused" in w and "not declared" in w for w in BundleValidator(tmp_path).validate().report.warnings)
