@@ -22,6 +22,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | v1 | 2026-11-10 | afc1d6d | 31B | First baseline: single grep-first agent, thinking on | – | 0.13 | scored (ref 58222178) |
 | v2 | 2026-11-12 | a6c690d | 31B | Visible pytest exit code in the verify step | dev12 31B: 6/12 (local re-grade) | 0.15 | scored (ref 58277375) |
 | v3 | 2026-11-14 | a5b2b82 | 31B | = variant v3b: tool call every turn, narrow reads, small edits, syntax check before tests | dev24 E4B: 5/24 (same as v2, better behaviour); 31B dev24: 11/24 (local re-grade) | 0.13 | scored (ref 58346249) |
+| v4 | 2026-11-16 | (this commit) | 31B | = variant v4a: 60-call cap, five-step routine prompt, 4 step skills + 3 helper scripts, graph tools | 31B dev24 run in progress (debug_run v6); E4B smoke: rich_3905 resolved 2/2 | pending | submitted |
 
 ---
 
@@ -204,3 +205,17 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   31B experiment has to target the first edit and the call budget directly.
 - Remaining failure mode: the model still sees failing tests (7 tasks) and submits anyway, or reverts and re-applies
   (rich_3296). Next lever is what to do after a red test, not how to get there.
+
+## v4a: staged routine carried by skills (promoted to submission/ as v4, 2026-11-16)
+
+- Variant `experiments/variants/v4a` (see its NOTES.md), parent v3b, tag `exp/v4a`. Bundle of four changes: 60-call
+  cap; prompt rewritten as a five-step routine; four skills named by step (`step2-locate-code-with-grep-and-graph-tools`,
+  `step3-make-minimal-safe-edit`, `step4-verify-change-with-targeted-tests-in-tmp`, `step5-review-patch-and-submit`)
+  with helper scripts `outline_file.py`, `find_related_tests.py`, `check_patch.py`; graph tools added.
+- Submitted together with the 31B dev24 debug run (user's call, to use the day's submission window) instead of after
+  it, so the 12 h projection was not checked first. Risk: a 12 h overrun is a submission error.
+- Local E4B smoke, rich_3905, same bundle twice: both resolved (153 s, 171 s). Run 1 loaded the step2 and step3 skills;
+  run 2 loaded none and read the whole file twice before grepping. Neither loaded step4/step5, both ran bare `pytest`.
+  `load_skill` does not count against the call budget (harness 5 calls vs 8 in the trace). On-demand loading is
+  unreliable on E4B; candidate follow-up: call the three scripts directly from the prompt's step lines.
+
