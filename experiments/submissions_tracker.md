@@ -21,7 +21,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 |---|---|---|---|---|---|---|---|
 | v1 | 2026-11-10 | afc1d6d | 31B | First baseline: single grep-first agent, thinking on | – | 0.13 | scored (ref 58222178) |
 | v2 | 2026-11-12 | a6c690d | 31B | Visible pytest exit code in the verify step | dev12 31B: 6/12 (local re-grade) | 0.15 | scored (ref 58277375) |
-| v3 | 2026-11-14 | (this commit) | 31B | = variant v3b: tool call every turn, narrow reads, small edits, syntax check before tests | dev24 E4B: 5/24 (same as v2, better behaviour); 31B dev24 run pending | pending | submitted |
+| v3 | 2026-11-14 | a5b2b82 | 31B | = variant v3b: tool call every turn, narrow reads, small edits, syntax check before tests | dev24 E4B: 5/24 (same as v2, better behaviour); 31B dev24 run pending | pending | submitted (ref 58346249) |
 
 ---
 
