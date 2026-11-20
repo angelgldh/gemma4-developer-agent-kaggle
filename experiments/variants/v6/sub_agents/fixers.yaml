@@ -1,0 +1,6 @@
+name: fixers
+agent_class: ParallelAgent
+description: Two fixers write candidate fixes at the same time, without touching /workspace.
+sub_agents:
+  - config_path: sub_agents/fixer_minimal.yaml
+  - config_path: sub_agents/fixer_broad.yaml

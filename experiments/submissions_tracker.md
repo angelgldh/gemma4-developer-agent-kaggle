@@ -268,3 +268,22 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   (the debug-run push was blocked by a permission check; the user chose to submit directly). Risk: unmeasured mean
   time per task; v4b ran 311 s/task at 7 min / 60 calls / thinking 4096. The result doubles as the time check.
 
+## v5 / v5-skip / v6: tests first, after the K Prize 1st place (Agentless 1.5) (built 2026-11-20, E4B queue4)
+
+- Source: the K Prize winner's pipeline (fail-to-pass tests generated first and kept only if they fail on the original
+  code; P2P baseline; repair candidates; submit the one that fixes most F2P tests and breaks no P2P; skip when nothing
+  reproduces; per-sample and global time guards) and the literature review's top-ranked verification ideas.
+- `v5` (parent v4c): six-step routine with a reproduce step (`repro_gate.py`: must fail with an assertion before the
+  edit, pass after; 2 bad attempts -> NO_REPRO), P2P baseline (`p2p_baseline.py save/check`), time checkpoints as
+  fractions of the budget from `get_status` (30% reproduce, 60% first edit, 85% stop repairing), NO_REPRO = budgeted
+  fallback edit.
+- `v5-skip` (parent v5, single change): NO_REPRO = submit immediately (literal skip).
+- `v6` (parent v5): SequentialAgent analyst -> ParallelAgent(fixer_minimal, fixer_broad) -> selector;
+  `candidates.py` applies each SEARCH/REPLACE candidate in /workspace, runs repro + P2P, resets, picks.
+- Global guard: not implementable inside the agent (no state across tasks); its equivalent is the bench rule
+  (31B mean <= ~250 s/task) plus the per-task early exits.
+- Spike (v6, E4B, rich_3905): pipeline, shared budget, parallel fixers and `candidates.py` work in the harness; E4B
+  misspelled two skill names (SKILL_NOT_FOUND) and one fixer wrote sed syntax. Fix before the runs: prompts call the
+  gate/baseline/check scripts directly (no `load_skill` needed) and carry the SEARCH/REPLACE format.
+- Queue4 (E4B dev24, 12-min cap): v5, v4c (baseline), v5-skip, v6. Results below when done.
+

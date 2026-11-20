@@ -1,0 +1,7 @@
+name: swe_pipeline_v6
+agent_class: SequentialAgent
+description: Tests-first repair pipeline after the K Prize 1st place (Agentless-style) - analyse and reproduce, two candidate fixes in parallel, pick the candidate that the tests support, submit.
+sub_agents:
+  - config_path: sub_agents/analyst.yaml
+  - config_path: sub_agents/fixers.yaml
+  - config_path: sub_agents/selector.yaml

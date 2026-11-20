@@ -1,0 +1,18 @@
+name: swe_agent_v5_skip
+description: Single coding agent with a tests-first routine (read, reproduce with a failing test, locate + baseline, minimal edit, verify against repro and baseline, review and submit), one skill per step.
+model: gemma-4-31b-it-qat-w4a16-ct
+instruction: !include prompts/system.md
+tools:
+  - run_command
+  - read_file
+  - edit_file
+  - write_file
+  - get_status
+  - submit_patch
+skills:
+  - skills/step2-reproduce-issue-with-failing-test
+  - skills/step3-locate-code-with-grep-and-outline
+  - skills/step4-make-minimal-safe-edit
+  - skills/step5-verify-with-repro-and-baseline-tests
+  - skills/step6-review-patch-and-submit
+generate_content_config: !include configs/sampling.yaml
