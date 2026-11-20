@@ -23,6 +23,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | v2 | 2026-11-12 | a6c690d | 31B | Visible pytest exit code in the verify step | dev12 31B: 6/12 (local re-grade) | 0.15 | scored (ref 58277375) |
 | v3 | 2026-11-14 | a5b2b82 | 31B | = variant v3b: tool call every turn, narrow reads, small edits, syntax check before tests | dev24 E4B: 5/24 (same as v2, better behaviour); 31B dev24: 11/24 (local re-grade) | 0.13 | scored (ref 58346249) |
 | v4 | 2026-11-16 | 17e223c | 31B | = variant v4a: 60-call cap, five-step routine prompt, 4 step skills + 3 helper scripts, graph tools | 31B dev24 run in progress (debug_run v6); E4B smoke: rich_3905 resolved 2/2 | **timed out** (no score) | error: over 12 h (ref 58437153) |
+| v5 | 2026-11-20 | (this commit) | 31B | = variant v4c: v4b fitted to time (thinking 2048, 40 calls, 6 min, no graph tools) | 31B dev24 time check NOT run before submitting (user's call) | pending | submitted |
 
 ---
 
@@ -260,4 +261,10 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   skills removed): best scored version (0.15), fits the 12 h budget. The submission dataset still holds v4 until the
   next promotion re-uploads it; never submit without re-uploading.
 - Next candidate: v4c = v4b fitted to the time budget (target bench mean <= ~250 s/task on 31B dev24).
+
+## v5 = v4c submitted (2026-11-20)
+
+- Promoted `experiments/variants/v4c` to `submission/` (tag `v5`) and submitted without the 31B dev24 time check
+  (the debug-run push was blocked by a permission check; the user chose to submit directly). Risk: unmeasured mean
+  time per task; v4b ran 311 s/task at 7 min / 60 calls / thinking 4096. The result doubles as the time check.
 

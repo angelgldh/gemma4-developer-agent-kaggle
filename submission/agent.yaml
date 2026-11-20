@@ -1,5 +1,5 @@
-name: swe_agent_v2
-description: Single coding agent that locates, fixes and verifies a change described in a pull-request-style statement.
+name: swe_agent_v4c
+description: Single coding agent that follows a five-step routine (read, locate, minimal edit, verify from /tmp, review and submit), with one skill per step.
 model: gemma-4-31b-it-qat-w4a16-ct
 instruction: !include prompts/system.md
 tools:
@@ -9,4 +9,9 @@ tools:
   - write_file
   - get_status
   - submit_patch
+skills:
+  - skills/step2-locate-code-with-grep-and-outline
+  - skills/step3-make-minimal-safe-edit
+  - skills/step4-verify-change-with-targeted-tests-in-tmp
+  - skills/step5-review-patch-and-submit
 generate_content_config: !include configs/sampling.yaml
