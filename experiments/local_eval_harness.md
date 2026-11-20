@@ -220,6 +220,24 @@ Design and decisions:
     E4B fails by editing the wrong place.
   - Most common secondary on E4B: `verify_irrelevant_tests` (7-8 tasks) and `verify_ignored_failure` (5-6).
 
+## Tests-first variants and early exits (v5 / v5-skip / v6, 2026-11-20)
+
+- Scripts (bundle skills, stdlib only, markers on the first stdout line, parsed by `analyze_run.py` and the judge):
+  `repro_gate.py` (`REPRO_GATE phase= status=`, `decision=NO_REPRO`), `p2p_baseline.py` (`P2P_BASELINE saved=`,
+  `P2P_CHECK new_failures=`, `P2P_UNAVAILABLE` when pytest is masked), `candidates.py` (`CANDIDATE name= applied=
+  repro= p2p_new=`, `PICKED name=`). Tested in `tests/bundles/test_skill_scripts.py`; a test also fails if any `.pyc`
+  lands in a bundle (sibling imports set `sys.dont_write_bytecode`).
+- Early exits, mapped from the K Prize winner: per-sample guard = harness `max_time_minutes` + checkpoints at 30/60/85%
+  of the budget read from `get_status`; "no test reproduced -> skip" = NO_REPRO after 2 bad attempts or 30% of time
+  (v5: budgeted fallback edit; v5-skip: submit immediately; here a skipped task scores 0 and only saves time);
+  global "skip after 20 h" guard = not possible in-agent, replaced by the bench mean-time rule.
+- Candidates are tested in /workspace itself (apply, test, `git checkout <baseline> -- .` + `git clean`), because the
+  repo is installed editable and a git worktree would import the original code.
+- Harness behaviour that shapes v6: a turn that ends without `submit_patch` triggers a nudge that re-runs the whole
+  root agent, so the analyst skips itself when `{analysis?}` is set and the selector always submits.
+- Local caveat: Ollama serves one request at a time, so v6's parallel fixers run serially on the Mac (local v6 time
+  is an upper bound; vLLM batches them on Kaggle).
+
 ## Using it in the iteration cycle
 
 1. Idea (from failure labels of the last run) → 2. variant bundle (one change) → 3. overnight A/B on the dev set →

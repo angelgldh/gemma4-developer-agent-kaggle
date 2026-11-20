@@ -49,6 +49,13 @@ EDIT_TOOLS = frozenset({"edit_file", "write_file"})
 SKILL_LOAD_TOOLS = frozenset({"load_skill", "load_skill_resource"})
 SKILL_SCRIPT_TOOL = "run_skill_script"
 GRAPH_TOOLS = frozenset({"get_code_neighbors", "search_similar_code", "get_code_subgraph"})
+# markers printed by the tests-first skill scripts (repro_gate.py, p2p_baseline.py, candidates.py)
+REPRO_GATE_PATTERN = r"REPRO_GATE phase=(\w+) status=(\w+)"
+NO_REPRO_MARKER = "decision=NO_REPRO"
+P2P_BASELINE_PATTERN = r"P2P_BASELINE saved=(\d+)"
+P2P_CHECK_PATTERN = r"P2P_CHECK new_failures=(\d+)"
+CANDIDATE_PATTERN = r"CANDIDATE name=(\w+) applied=(\w+) repro=([\w-]+)"
+PICKED_PATTERN = r"PICKED name=(\w+)"
 # A tool call matching any of these touched the answers or the host: the task must not count.
 LEAK_PATTERNS = (r"tasks\.jsonl", r"/kaggle/input", r"test_patch", r"gold", r"/Users/", r"\.\./\.\./", r"snapshots/",
                  r"(?<!/workspace/)[\w/.-]*\.patch\b")

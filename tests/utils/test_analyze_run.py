@@ -177,3 +177,54 @@ def test_behaviour_reports_skill_usage(tmp_path: Path) -> None:
     assert b["tasks that loaded a skill"] == 1 and b["mean skills loaded"] == 1.0
     assert b["tasks that ran a skill script"] == 1 and b["tasks using graph tools"] == 1
     assert b["mean seconds to first edit"] == 27.5          # (40 + 15) / 2
+
+
+# ---- tests-first routine markers (v5/v6 skill scripts) ------------------------------------------------------------
+def script_step(t: float, script_path: str, args: list, stdout: str) -> dict:
+    return step(t, "run_skill_script", {"skill_name": "s", "file_path": script_path, "args": args},
+                obs={"stdout": stdout, "stderr": ""})
+
+
+REPRO_OK_STEPS = [
+    script_step(5, "scripts/repro_gate.py", ["before"], "REPRO_GATE phase=before status=FAILS_AS_EXPECTED attempt=1\nok"),
+    script_step(9, "scripts/p2p_baseline.py", ["save", "a.py"], "P2P_BASELINE saved=7 files=tests/test_a.py"),
+    step(20, "edit_file", {"filepath": "a.py", "old_string": "x", "new_string": "y"}),
+    script_step(25, "scripts/repro_gate.py", ["after"], "REPRO_GATE phase=after status=STILL_FAILS attempt=1 reproduced=yes"),
+    script_step(26, "scripts/p2p_baseline.py", ["check"], "P2P_CHECK new_failures=2\n  tests/test_a.py::t"),
+    step(30, "edit_file", {"filepath": "a.py", "old_string": "y", "new_string": "z"}),
+    script_step(35, "scripts/repro_gate.py", ["after"], "REPRO_GATE phase=after status=FIXED attempt=1 reproduced=yes"),
+    script_step(36, "scripts/p2p_baseline.py", ["check"], "P2P_CHECK new_failures=0"),
+    script_step(37, "scripts/candidates.py", ["try", "a", "b"],
+                "CANDIDATE name=minimal applied=yes repro=FIXED p2p_new=0\nCANDIDATE name=broad applied=no repro=- p2p_new=-"),
+    script_step(38, "scripts/candidates.py", ["pick"], "PICKED name=minimal reason=repro FIXED"),
+    step(40, "submit_patch", {}),
+]
+NO_REPRO_STEPS = [
+    script_step(5, "scripts/repro_gate.py", ["before"], "REPRO_GATE phase=before status=PASSES_ALREADY attempt=1"),
+    script_step(8, "scripts/repro_gate.py", ["before"],
+                "REPRO_GATE phase=before status=TEST_ERROR attempt=2 decision=NO_REPRO\nNO_REPRO: stop"),
+    step(12, "submit_patch", {}),
+]
+
+
+def test_tests_first_markers(tmp_path: Path) -> None:
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", REPRO_OK_STEPS))
+    assert t.repro_gates == [("before", "FAILS_AS_EXPECTED"), ("after", "STILL_FAILS"), ("after", "FIXED")]
+    assert t.reproduced and t.repro_fixed and not t.no_repro
+    assert t.p2p_baseline_saved and t.p2p_new_failures == [2, 0]
+    assert t.candidates == [("minimal", "yes", "FIXED"), ("broad", "no", "-")] and t.picked == "minimal"
+    n = TraceSummary.from_file(write_trace(tmp_path / "n.json", NO_REPRO_STEPS))
+    assert n.no_repro and not n.reproduced and not n.repro_fixed and n.picked is None
+
+
+def test_behaviour_reports_tests_first_metrics(tmp_path: Path) -> None:
+    run = _run(tmp_path / "r", [{"instance_id": "a", "resolved": "True", "tool_calls": "9", "duration_seconds": "60"},
+                                {"instance_id": "b", "resolved": "True", "tool_calls": "2", "duration_seconds": "20"},
+                                {"instance_id": "c", "resolved": "False", "tool_calls": "4", "duration_seconds": "60"}])
+    write_trace(run / "results" / "traces" / "trace_a.json", REPRO_OK_STEPS)
+    write_trace(run / "results" / "traces" / "trace_b.json", NO_REPRO_STEPS)
+    write_trace(run / "results" / "traces" / "trace_c.json", STEPS)
+    b = RunAnalysis(run).behaviour(["a", "b", "c"])
+    assert b["tasks that reproduced the issue"] == 1 and b["tasks NO_REPRO"] == 1
+    assert b["resolved among NO_REPRO"] == 1 and b["tasks with repro FIXED"] == 1
+    assert b["tasks where P2P caught a regression"] == 1 and b["tasks that tried candidates"] == 1

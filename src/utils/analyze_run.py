@@ -173,6 +173,43 @@ class TraceSummary:
     def graph_calls(self) -> int:
         return sum(c["name"] in C.GRAPH_TOOLS for c in self.calls)
 
+    # ---- tests-first routine (markers printed by the skill scripts) --------------------------------------------
+    def _markers(self, pattern: str) -> list[tuple[str, ...]]:
+        return [m.groups() for c in self.calls for m in re.finditer(pattern, c["obs"])]
+
+    @property
+    def repro_gates(self) -> list[tuple[str, str]]:
+        return self._markers(C.REPRO_GATE_PATTERN)
+
+    @property
+    def reproduced(self) -> bool:
+        return ("before", "FAILS_AS_EXPECTED") in self.repro_gates
+
+    @property
+    def repro_fixed(self) -> bool:
+        return ("after", "FIXED") in self.repro_gates
+
+    @property
+    def no_repro(self) -> bool:
+        return any(C.NO_REPRO_MARKER in c["obs"] for c in self.calls)
+
+    @property
+    def p2p_baseline_saved(self) -> bool:
+        return bool(self._markers(C.P2P_BASELINE_PATTERN))
+
+    @property
+    def p2p_new_failures(self) -> list[int]:
+        return [int(g[0]) for g in self._markers(C.P2P_CHECK_PATTERN)]
+
+    @property
+    def candidates(self) -> list[tuple[str, str, str]]:
+        return self._markers(C.CANDIDATE_PATTERN)
+
+    @property
+    def picked(self) -> str | None:
+        found = self._markers(C.PICKED_PATTERN)
+        return found[-1][0] if found else None
+
 
 # ---- one run / two runs -------------------------------------------------------------------------------------------
 @dataclass
@@ -237,7 +274,8 @@ class RunAnalysis:
         """Counts over `ids` (tasks of this run): the targets of the Phase 3 decision rule."""
         rows = {r["instance_id"]: r for r in self.rows() if r["instance_id"] in ids}
         cap = self.call_cap()
-        traces = [TraceSummary.from_file(self.trace_path(t)) for t in rows if self.trace_path(t).exists()]
+        by_id = {t: TraceSummary.from_file(self.trace_path(t)) for t in rows if self.trace_path(t).exists()}
+        traces = list(by_id.values())
         out: dict[str, object] = {
             "tasks": len(rows),
             "hit call cap": sum(int(float(r.get("tool_calls") or 0)) >= cap for r in rows.values()),
@@ -255,6 +293,16 @@ class RunAnalysis:
                 "mean skills loaded": round(sum(len(t.skills_loaded) for t in traces) / len(traces), 1),
                 "tasks that ran a skill script": sum(t.skill_script_calls > 0 for t in traces),
                 "tasks using graph tools": sum(t.graph_calls > 0 for t in traces),
+            })
+            no_repro = [t for t, tr in by_id.items() if tr.no_repro]
+            out.update({
+                "tasks that reproduced the issue": sum(tr.reproduced for tr in traces),
+                "tasks NO_REPRO": len(no_repro),
+                "resolved among NO_REPRO": sum(_is_resolved(rows[t]) for t in no_repro),
+                "tasks with repro FIXED": sum(tr.repro_fixed for tr in traces),
+                "tasks with a P2P baseline": sum(tr.p2p_baseline_saved for tr in traces),
+                "tasks where P2P caught a regression": sum(any(n > 0 for n in tr.p2p_new_failures) for tr in traces),
+                "tasks that tried candidates": sum(bool(tr.candidates) for tr in traces),
             })
             edits = [t.first_edit_seconds for t in traces if t.first_edit_seconds is not None]
             if edits:
