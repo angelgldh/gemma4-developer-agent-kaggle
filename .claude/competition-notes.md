@@ -186,3 +186,24 @@ Sources: zhukovoleksiy/gemma-4-walkthrough-findings-submission, verracodeguacas/
   duration of the call (removed afterwards).
 - `.sh` scripts are supported by ADK but `.sh` is not an allowed bundle file type: Python only.
 
+## Public 0.22 configs and two harness facts (Repair Lab notebook, read Nov 16, 2026)
+- `denpugovkin/gemma-4-repair-lab-compare-before-you-submit` (Apache 2.0) is a CPU packaging/audit notebook, not an
+  evaluator. Its incumbent (exp021, public 0.22) is the unchanged "Patchsmith" runtime (hanifnoerrofiq, Kaggle V7),
+  from the Budget-Aware V2 lineage (flexonafft, also badged 0.22). Settings: **temperature 0.2**, top_p 0.95,
+  thinking 4096, `max_time_minutes: 8`, `max_tool_calls: 28` (40 in the unscored exp025), `timeout_seconds: 60`,
+  6 basic tools (graph tools removed on purpose), no skills, one ~4.9k-char prompt: 80-120-line reads, batched
+  `git grep -e` anchors, reserve of 4 calls + 75 s for finishing, after 4 minutes only corrections/verification,
+  compile after the last edit, fall back to direct Python assertions if pytest is disabled, diff vs `_swegemma_baseline`.
+- Their log: two small changes to the 0.22 config each scored 0.12; another public notebook reports different scores
+  for identical files. Consistent with our noise estimate.
+- Harness (swegemma 0.2.11 source): the patch is `git add -N . && git diff --binary _swegemma_baseline` (tag set after
+  container setup; falls back to HEAD), so untracked files are included. `disable_test_runners_in_sandbox` masks pytest
+  in the agent's container when `enable_sandbox_testing` is false (default true; the scorer's value is unknown): the
+  shim prints "pytest is disabled in this environment ..." and exits 1. Grading (container B) always has pytest.
+
+## 12 h budget: calibration from our own submissions (Nov 17, 2026)
+- v3: ~252 s/task on our Kaggle 31B dev24 bench (8.4 h projected for 120 tasks): finished, scored 0.13.
+- v4: ~321 s/task (10.7 h projected): **timed out** (submission completed with no score).
+- => real scoring time is ~1.12x-1.43x our bench projection (more tasks and/or slower per-task setup on the scorer).
+  Submit only configs that project <= ~8.4 h on the bench (mean <= ~250 s/task) until a tighter bound is known.
+

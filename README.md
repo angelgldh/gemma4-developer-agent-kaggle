@@ -183,6 +183,8 @@ kaggle kernels push -p kaggle_notebooks/debug_run
 kaggle kernels output angelgldh/gemma4-agent-debug-run -p data/runs/<v>_31b_<set>
 $PY src/local_eval/grade_patches.py data/runs/<v>_31b_<set> --source public   # or --source ood45
 python src/utils/analyze_run.py --compare data/runs/<baseline>/regraded data/runs/<v>_31b_<set>/regraded
+python src/llm_judge/judge_traces.py data/runs/<v>_31b_<set>                     # failure modes (always, after re-grade)
+python src/llm_judge/judge_traces.py --compare data/runs/<baseline> data/runs/<v>_31b_<set>
 ```
 
 Grade locally: the notebook's own Phase 2 installs no task dependencies for public tasks and under-counts them.

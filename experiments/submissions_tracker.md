@@ -22,7 +22,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | v1 | 2026-11-10 | afc1d6d | 31B | First baseline: single grep-first agent, thinking on | – | 0.13 | scored (ref 58222178) |
 | v2 | 2026-11-12 | a6c690d | 31B | Visible pytest exit code in the verify step | dev12 31B: 6/12 (local re-grade) | 0.15 | scored (ref 58277375) |
 | v3 | 2026-11-14 | a5b2b82 | 31B | = variant v3b: tool call every turn, narrow reads, small edits, syntax check before tests | dev24 E4B: 5/24 (same as v2, better behaviour); 31B dev24: 11/24 (local re-grade) | 0.13 | scored (ref 58346249) |
-| v4 | 2026-11-16 | (this commit) | 31B | = variant v4a: 60-call cap, five-step routine prompt, 4 step skills + 3 helper scripts, graph tools | 31B dev24 run in progress (debug_run v6); E4B smoke: rich_3905 resolved 2/2 | pending | submitted |
+| v4 | 2026-11-16 | 17e223c | 31B | = variant v4a: 60-call cap, five-step routine prompt, 4 step skills + 3 helper scripts, graph tools | 31B dev24 run in progress (debug_run v6); E4B smoke: rich_3905 resolved 2/2 | **timed out** (no score) | error: over 12 h (ref 58437153) |
 
 ---
 
@@ -206,7 +206,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 - Remaining failure mode: the model still sees failing tests (7 tasks) and submits anyway, or reverts and re-applies
   (rich_3296). Next lever is what to do after a red test, not how to get there.
 
-## v4a: staged routine carried by skills (promoted to submission/ as v4, 2026-11-16)
+## v4a: staged routine carried by skills (promoted to submission/ as v4, 2026-11-16; reverted 2026-11-20)
 
 - Variant `experiments/variants/v4a` (see its NOTES.md), parent v3b, tag `exp/v4a`. Bundle of four changes: 60-call
   cap; prompt rewritten as a five-step routine; four skills named by step (`step2-locate-code-with-grep-and-graph-tools`,
@@ -218,4 +218,46 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   run 2 loaded none and read the whole file twice before grepping. Neither loaded step4/step5, both ran bare `pytest`.
   `load_skill` does not count against the call budget (harness 5 calls vs 8 in the trace). On-demand loading is
   unreliable on E4B; candidate follow-up: call the three scripts directly from the prompt's step lines.
+
+- **31B on Kaggle (`v4a_31b_dev24`, debug_run v6, 2026-11-16): 12/24** after local re-grade (Kaggle notebook: 5/24).
+  Paired with `v3b_31b_dev24` (11/24): 1 win (httpx_3672), 0 losses, 11 both. +1 net = noise by our rule.
+  - Skills used: 22/24 tasks loaded a skill (step2 22, step3 13, step4 11, step5 8); scripts run 22 times
+    (`find_related_tests` 9, `check_patch` 8, `outline_file` 5); graph tools in 1 task.
+  - Behaviour vs v3b: empty patches 4 -> 0; cap hits 9 -> 10 (of 60 now); timeouts 3 -> 8; /tmp checks 16 -> 20;
+    submitted after failing tests 5 -> 3; first edit call 11.2 -> 12.4 (115 s -> 120 s).
+  - Judge: root causes in the budget phase 3 -> 0; fix phase 4 -> 7 (`fix_incomplete` 5). Remaining failures are
+    about solution quality, not running out. Top secondary still `budget_call_cap` (7/12).
+  - Time: 321 s/task on Kaggle incl. setup (v3b 252 s) -> ~10.7 h per 120 tasks (limit 12 h). v4 on the LB uses this.
+
+- **Public LB: v4 TIMED OUT** (submission 58437153 completed with no score, 12 h exceeded). Calibration: v3 at
+  ~252 s/task on our 31B bench (projected 8.4 h / 120 tasks) finished; v4 at ~321 s/task (10.7 h) did not. So the
+  scorer takes ~1.12x-1.43x our bench projection. **Rule until better calibrated: only submit configs whose bench
+  projection is <= ~8.4 h (mean <= ~250 s/task on 31B dev24).** v4's lesson: the 60-call cap and the routine cost
+  ~70 s/task; the time limit (7 min), not the call cap, has to carry the budget.
+
+## v4b: v4a with temperature 0.2 (experiment, neutral)
+
+- Variant `experiments/variants/v4b`, parent v4a, tag `exp/v4b`. Single change: `temperature 1.0 -> 0.2` (the public
+  0.22 configs run 0.2; see competition-notes). 31B dev24 Kaggle run queued to start after the v4a run finishes, so
+  the two arms run the same 24 tasks back to back. Target: paired compare with `v4a_31b_dev24` (solve rate, skill
+  loads, malformed calls, timeouts, judge failure modes).
+- **31B on Kaggle (`v4b_31b_dev24`, debug_run v7, 2026-11-16): 13/24** after local re-grade (Kaggle notebook 6/24);
+  sampling hash confirmed (b39199dcd617, v4a 630056889710), leak audit clean.
+- Three-way on the same 24 tasks: v3b 11 < v4a 12 < v4b 13, nested: the same 11 tasks solved by all three, v4a adds
+  httpx_3672, v4b adds httpx_3672 + rich_4070; 11 tasks solved by none. +1 net vs v4a = noise by our rule.
+- Behaviour vs v4a: timeouts 8 -> 5, cap hits 10 -> 12, text-only replies 4 -> 9, first edit call 12.4 -> 14.2,
+  verify skill loaded 11 -> 7 tasks, 311 s/task (v4a 321 s). Low temperature repeats a failing call verbatim:
+  fastapi_14266 / fastapi_15800 each sent the same malformed `run_skill_script` 3 times.
+- Judge: fix-phase root causes 7 -> 4, `verify_irrelevant_tests` 4 -> 6 (secondary), `flow_malformed_call` appears.
+- Verdict: temperature does not play a big role at 31B on dev24 (+1 task, mixed behaviour). Both v4a and v4b are too
+  slow for the 12 h budget (~10.4-10.7 h projected vs the ~8.4 h bound).
+- Learning: dev24 at 31B is bimodal: 11 tasks always solved, 11 never, ~2 borderline. Variants that change behaviour
+  without changing ability move only the borderline tasks, so a single dev24 run cannot separate them.
+
+## 2026-11-20: submission/ reverted to v2
+
+- v4 timed out on the scorer, so `submission/` was restored to the v2 bundle (`git checkout v2 -- submission/`,
+  skills removed): best scored version (0.15), fits the 12 h budget. The submission dataset still holds v4 until the
+  next promotion re-uploads it; never submit without re-uploading.
+- Next candidate: v4c = v4b fitted to the time budget (target bench mean <= ~250 s/task on 31B dev24).
 

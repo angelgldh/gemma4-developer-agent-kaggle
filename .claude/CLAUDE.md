@@ -59,6 +59,7 @@ Host: Google DeepMind. Repo is private. License for my code: Apache 2.0.
 - **Outputs only under `data/`**; every run writes `run_info.json` (via `RunRecorder`).
 - **Every script** has a usage docstring and a README line.
 - **Experiments**: one change per variant in `experiments/variants/<name>/` (+ `NOTES.md`: parent, change, hypothesis, target metric); tracker entry + git tag `exp/<name>`; only the winner is copied to `submission/` and tagged `vN`. Held-out sources (OOD-45) are never used to tune.
+- **Every run analysis includes the LLM judge.** After a run (local, or Kaggle once re-graded with `grade_patches.py`): `analyze_run.py` (behaviour metrics) **and** `llm_judge/judge_traces.py <run>` (failure modes), then `judge_traces.py --compare <baseline> <run>` next to `analyze_run.py --compare`. Report failure-mode deltas and `fixable_by` together with the solve rate. Judge OOD-45 runs for reporting only.
 - **Before every commit and every long run:** `bash src/check.sh` (ruff, tests in both venvs, bundle validation, harness self-check). The pre-commit hook (`.githooks/`, enabled with `git config core.hooksPath .githooks`) blocks `data/`, weights/archives and secrets.
 - **Anything bigger than one script** starts in plan mode with a file list the user approves.
 
@@ -79,6 +80,7 @@ Host: Google DeepMind. Repo is private. License for my code: Apache 2.0.
 - Ask before expensive or irreversible actions (large downloads, long runs, deleting files, git push).
 - The 129 public tasks are for development. The hidden test set comes from different (private) repos, so do not overfit prompts to the public tasks.
 - Point out leakage, flaky validation, or anything that could make my local score misleading.
+- When analysing or comparing runs, always run the LLM judge too (`/judge-run`), not only `analyze_run.py`.
 - Run `git status` before commits and check no data or secrets are staged.
 
 ## Useful commands
