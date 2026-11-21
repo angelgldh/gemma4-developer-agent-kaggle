@@ -267,6 +267,12 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 - Promoted `experiments/variants/v4c` to `submission/` (tag `v5`) and submitted without the 31B dev24 time check
   (the debug-run push was blocked by a permission check; the user chose to submit directly). Risk: unmeasured mean
   time per task; v4b ran 311 s/task at 7 min / 60 calls / thinking 4096. The result doubles as the time check.
+- 31B dev24 debug run `v4c_31b_dev24` (Kaggle, run afterwards), local Docker re-grade: **11/24** (v4b 13, v3b 11;
+  Kaggle's own grade 5/24 differed on 6 tasks). 262 s/task incl. setup -> 8.7 h projected for 120 tasks. Mean calls
+  24.8 (v4b 31.5), call-cap hits 10 (v4b 12). Lost vs v4b: requests_7328, rich_4070; no wins.
+- Judge vs v4b: fix-quality labels unchanged (fix_incomplete 3, fix_wrong_detail 1, misread_spec 2);
+  explore_over_exploration 0 -> 4 (rich_4070 among them), resolved_near_cap 2 -> 0, resolved_clean 4 -> 6.
+  Reading: the tighter budget cuts the exploration-heavy tasks; it does not change fix quality.
 
 ## v5 / v5-skip / v6: tests first, after the K Prize 1st place (Agentless 1.5) (built 2026-11-20, E4B queue4)
 
@@ -285,5 +291,10 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 - Spike (v6, E4B, rich_3905): pipeline, shared budget, parallel fixers and `candidates.py` work in the harness; E4B
   misspelled two skill names (SKILL_NOT_FOUND) and one fixer wrote sed syntax. Fix before the runs: prompts call the
   gate/baseline/check scripts directly (no `load_skill` needed) and carry the SEARCH/REPLACE format.
-- Queue4 (E4B dev24, 12-min cap): v5, v4c (baseline), v5-skip, v6. Results below when done.
+- Queue4 (E4B dev24, 12-min cap): v5, v4c (baseline), v5-skip, v6.
+  **Stopped 2026-11-20 after 18/24 tasks of v5** (user decision: E4B cannot carry the tests-first routine).
+  v5 E4B partial: 1/18 resolved (v3b E4B: 5/24); 13/18 hit the 12-min cap unsubmitted; repro gate 'before' calls:
+  3 FAILS_AS_EXPECTED, 11 TEST_MISSING, 5 PASSES_ALREADY, 2 TEST_ERROR; 7 tasks reached NO_REPRO. Ollama latency drifted
+  14 -> 50 s/call with swap near full, so the late tasks are also machine-slowed. v4c/v5-skip/v6 not run on E4B.
+  Conclusion: E4B is not a usable proxy for tests-first; v5/v6 need a 31B run to be judged.
 
