@@ -146,6 +146,23 @@ def test_compare_accepts_several_runs_per_side_and_reports_behaviour(tmp_path: P
     cmp = RunAnalysis.compare([a1, a2], [b])
     assert cmp.common == ["t1", "t2"] and cmp.wins == ["t2"]
     assert "hit call cap" in cmp.render() and "behaviour" in cmp.render().lower()
+    assert "k/N" not in cmp.render()                    # no task ran twice: no per-task solve table
+
+
+def test_compare_counts_repeats_of_the_same_task(tmp_path: Path) -> None:
+    """Repeats (probe sessions, REPEATS=2): a task in two runs of one side counts as k/N, it is not overwritten."""
+    row = lambda t, ok: {"instance_id": t, "resolved": str(ok), "tool_calls": 10, "duration_seconds": 60}  # noqa: E731
+    a1 = _run(tmp_path / "A_r1", [row("t1", True), row("t2", False), row("t3", True)])
+    a2 = _run(tmp_path / "A_r2", [row("t1", False), row("t2", False), row("t3", True)])
+    b1 = _run(tmp_path / "B_r1", [row("t1", True), row("t2", True), row("t3", True)])
+    b2 = _run(tmp_path / "B_r2", [row("t1", True), row("t2", False), row("t3", False)])
+    cmp = RunAnalysis.compare([a1, a2], [b1, b2])
+    assert cmp.solves_a == {"t1": (1, 2), "t2": (0, 2), "t3": (2, 2)}
+    assert cmp.solves_b == {"t1": (2, 2), "t2": (1, 2), "t3": (1, 2)}
+    assert cmp.resolved_a == 1.5 and cmp.resolved_b == 2.0          # mean solves per repeat
+    assert cmp.wins == ["t1", "t2"] and cmp.losses == ["t3"] and cmp.both == []
+    text = cmp.render()
+    assert "k/N" in text and "| t1 | 1/2 | 2/2 |" in text
 
 
 # ---- skill and graph usage (v4a staged routine) ---------------------------------------------------------------------

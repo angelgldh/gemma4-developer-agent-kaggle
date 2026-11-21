@@ -16,6 +16,7 @@ Usage (.venv):
     python src/utils/analyze_run.py data/local_eval/runs/exp_A
     python src/utils/analyze_run.py --compare data/local_eval/runs/exp_A data/local_eval/runs/exp_B
     python src/utils/analyze_run.py --compare runs/v2_dev12,runs/v2_dev24new runs/v3a_dev24   # merge runs per side
+    python src/utils/analyze_run.py --compare s/v4c_r1,s/v4c_r2 s/v5_r1,s/v5_r2    # repeats: per-task k/N table
 """
 
 from __future__ import annotations
@@ -217,22 +218,33 @@ class Comparison:
     name_a: str
     name_b: str
     common: list[str]
-    resolved_a: int
-    resolved_b: int
-    wins: list[str]
+    resolved_a: float          # mean solves per repeat (= the plain count when every task ran once)
+    resolved_b: float
+    wins: list[str]            # tasks B solves more often than A
     losses: list[str]
-    both: list[str]
+    both: list[str]            # tasks both solve equally often (and at least once)
     mean_a: dict[str, float] = field(default_factory=dict)
     mean_b: dict[str, float] = field(default_factory=dict)
     behaviour_a: dict[str, object] = field(default_factory=dict)
     behaviour_b: dict[str, object] = field(default_factory=dict)
+    solves_a: dict[str, tuple[int, int]] = field(default_factory=dict)   # task -> (times solved, times run)
+    solves_b: dict[str, tuple[int, int]] = field(default_factory=dict)
+
+    @property
+    def has_repeats(self) -> bool:
+        return any(n > 1 for n in [n for _, n in self.solves_a.values()] + [n for _, n in self.solves_b.values()])
 
     def render(self) -> str:
         lines = [f"# Compare A={self.name_a}  B={self.name_b}  ({len(self.common)} common tasks)\n",
-                 f"A resolved {self.resolved_a} | B resolved {self.resolved_b} | both {len(self.both)}",
+                 f"A resolved {self.resolved_a:g} | B resolved {self.resolved_b:g} | both {len(self.both)}"
+                 + (" (mean solves per repeat)" if self.has_repeats else ""),
                  f"B wins ({len(self.wins)}): {', '.join(self.wins) or '-'}",
                  f"B losses ({len(self.losses)}): {', '.join(self.losses) or '-'}"]
         lines += [f"mean {k}: A {self.mean_a[k]:.1f} | B {self.mean_b[k]:.1f}" for k in COMPARE_METRICS]
+        if self.has_repeats:
+            lines += ["\nPer-task solves (k/N = solved k of N runs):", "| task | A k/N | B k/N |", "|---|---|---|"]
+            lines += [f"| {t} | {'/'.join(map(str, self.solves_a[t]))} | {'/'.join(map(str, self.solves_b[t]))} |"
+                      for t in self.common]
         if self.behaviour_a:
             lines += ["\nBehaviour (A | B):"] + [f"  {k}: {self.behaviour_a[k]} | {self.behaviour_b.get(k, '-')}"
                                                 for k in self.behaviour_a]
@@ -310,11 +322,13 @@ class RunAnalysis:
         return out
 
     @staticmethod
-    def _side(runs: Path | list[Path]) -> tuple[str, dict[str, dict], list[RunAnalysis]]:
+    def _side(runs: Path | list[Path]) -> tuple[str, dict[str, list[dict]], list[RunAnalysis]]:
+        """Name, task -> its rows (one per run that has it: repeats are kept, not overwritten), analyses."""
         analyses = [RunAnalysis(r) for r in (runs if isinstance(runs, list) else [runs])]
-        rows: dict[str, dict] = {}
+        rows: dict[str, list[dict]] = {}
         for a in analyses:
-            rows.update({r["instance_id"]: r for r in a.rows()})
+            for r in a.rows():
+                rows.setdefault(r["instance_id"], []).append(r)
         return "+".join(a.run.name for a in analyses), rows, analyses
 
     @staticmethod
@@ -335,16 +349,20 @@ class RunAnalysis:
         name_a, a, an_a = RunAnalysis._side(run_a)
         name_b, b, an_b = RunAnalysis._side(run_b)
         common = [t for t in a if t in b]
+        solves = lambda side: {t: (sum(map(_is_resolved, side[t])), len(side[t])) for t in common}  # noqa: E731
+        sa, sb = solves(a), solves(b)
+        rate_a, rate_b = ({t: k / n for t, (k, n) in s.items()} for s in (sa, sb))
         return Comparison(
             name_a, name_b, common,
-            sum(_is_resolved(a[t]) for t in common), sum(_is_resolved(b[t]) for t in common),
-            wins=[t for t in common if _is_resolved(b[t]) and not _is_resolved(a[t])],
-            losses=[t for t in common if _is_resolved(a[t]) and not _is_resolved(b[t])],
-            both=[t for t in common if _is_resolved(a[t]) and _is_resolved(b[t])],
-            mean_a={k: _mean([a[t] for t in common], k) for k in COMPARE_METRICS},
-            mean_b={k: _mean([b[t] for t in common], k) for k in COMPARE_METRICS},
+            round(sum(rate_a.values()), 2), round(sum(rate_b.values()), 2),
+            wins=[t for t in common if rate_b[t] > rate_a[t]],
+            losses=[t for t in common if rate_a[t] > rate_b[t]],
+            both=[t for t in common if rate_a[t] == rate_b[t] > 0],
+            mean_a={k: _mean([r for t in common for r in a[t]], k) for k in COMPARE_METRICS},
+            mean_b={k: _mean([r for t in common for r in b[t]], k) for k in COMPARE_METRICS},
             behaviour_a=RunAnalysis._merged_behaviour(an_a, common),
             behaviour_b=RunAnalysis._merged_behaviour(an_b, common),
+            solves_a=sa, solves_b=sb,
         )
 
     def write_report(self) -> str:
