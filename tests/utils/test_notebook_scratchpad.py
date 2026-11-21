@@ -1,6 +1,6 @@
 """Spec for the notebooks' scratchpad cell (stage-by-stage exploration without the agent).
 
-The cell is executed from the debug notebook with the names the earlier cells define (SOURCE, PUBLIC_TASKS,
+The cell is executed from the playground notebook with the names the earlier cells define (SOURCE, PUBLIC_TASKS,
 SNAPSHOTS_DIR, TASKS_PATH, WORKING_DIR, server_instance), on a synthetic repository with a known bug and its fix.
 """
 
@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from tests.utils.test_notebooks import code_cells
 
-from common.constants import PRIVATE_BENCH_NOTEBOOK
+from common.constants import PLAYGROUND_NOTEBOOK
 
 TASK = "pkg_1"
 BUGGY = "def add(a, b):\n    \"\"\"Sum.\"\"\"\n    return a - b\n\n\nclass Calc:\n    unit = 'x'\n\n    def twice(self, a):\n        return add(a, a)\n"
@@ -54,7 +54,7 @@ def scratch(tmp_path: Path) -> dict:
     tasks.write_text(json.dumps({"instance_id": TASK, "patch": ref_patch.rstrip("\n"), "test_patch": ""}) + "\n")
     g = {"SOURCE": "public", "PUBLIC_TASKS": {TASK: object()}, "SNAPSHOTS_DIR": snaps, "TASKS_PATH": tasks,
          "WORKING_DIR": tmp_path / "working", "server_instance": None, "INFERENCE_API_KEY": "EMPTY"}
-    exec(code_cells(PRIVATE_BENCH_NOTEBOOK)["scratchpad"], g)
+    exec(code_cells(PLAYGROUND_NOTEBOOK)["scratchpad"], g)
     return g
 
 

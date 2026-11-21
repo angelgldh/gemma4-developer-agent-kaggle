@@ -1,8 +1,9 @@
-"""Spec for the two Kaggle evaluation notebooks (private `debug_run`, public-ready `eval_bench`).
+"""Spec for the three Kaggle notebooks: batch benches (private `debug_run`, public-ready `eval_bench`) and the
+interactive `playground` (one task / one stage at a time, no batch cells).
 
-The two notebooks repeat most of their code on purpose (one local notebook per Kaggle notebook). These tests keep the
-copies from drifting: every code cell starts with a `# == <name> ==` marker, all cells except `settings` must be
-identical, and the task lists must match the repo's task-set files. Static checks only (no swegemma, no GPU).
+The notebooks repeat most of their code on purpose (one local notebook per Kaggle notebook). These tests keep the
+copies from drifting: every code cell starts with a `# == <name> ==` marker, every cell two notebooks share (except
+`settings`) must be identical, and the task lists must match the repo's task-set files. Static checks only.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from common.constants import (
     KAGGLE_OWNER,
     OOD45_KAGGLE_DATASET,
     OOD45_KAGGLE_SKIP,
+    PLAYGROUND_NOTEBOOK,
     PRIVATE_BENCH_NOTEBOOK,
     PUBLIC_BENCH_NOTEBOOK,
     REPO_ROOT,
@@ -25,9 +27,8 @@ from common.constants import (
 )
 from common.repo_utils import read_id_file
 
-CELL_ORDER = ["install", "settings", "task_sets", "setup", "vllm", "harness", "run", "leak_audit", "summary",
-              "playground", "scratchpad"]
-SHARED_CELLS = [c for c in CELL_ORDER if c != "settings"]
+CELL_ORDER = ["install", "settings", "task_sets", "setup", "vllm", "harness", "run", "leak_audit", "summary"]
+PLAYGROUND_ORDER = ["install", "settings", "task_sets", "setup", "vllm", "harness", "playground", "scratchpad"]
 SETTINGS_NAMES = {"SUBMISSION_DATASET", "BUNDLES", "REPEATS", "TASK_SET", "OOD_SUBSET", "OOD_STATEMENT", "MAX_TASKS", "DRY_RUN"}
 TASK_SETS_DIR = REPO_ROOT / "experiments" / "task_sets"
 OOD45_CALIBRATED_IDS = REPO_ROOT / "data" / "local_eval" / "logs" / "ood45_calibrated.txt"
@@ -50,10 +51,18 @@ def code_cells(path: Path) -> dict[str, str]:
 
 
 def settings_values(path: Path) -> dict:
-    """Literal values assigned in the settings cell."""
+    """Values assigned in the settings cell: literals, or the source text for an expression (e.g. DRY_RUN)."""
     tree = ast.parse(code_cells(path)["settings"])
-    return {t.id: ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
-            for t in node.targets if isinstance(t, ast.Name)}
+    out = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for t in node.targets:
+                if isinstance(t, ast.Name):
+                    try:
+                        out[t.id] = ast.literal_eval(node.value)
+                    except ValueError:
+                        out[t.id] = ast.unparse(node.value)
+    return out
 
 
 def task_list(path: Path, name: str) -> list[str]:
@@ -69,12 +78,14 @@ def metadata(path: Path) -> dict:
 
 
 NOTEBOOKS = [PRIVATE_BENCH_NOTEBOOK, PUBLIC_BENCH_NOTEBOOK]
+ALL_NOTEBOOKS = NOTEBOOKS + [PLAYGROUND_NOTEBOOK]
+ORDER = {PRIVATE_BENCH_NOTEBOOK: CELL_ORDER, PUBLIC_BENCH_NOTEBOOK: CELL_ORDER, PLAYGROUND_NOTEBOOK: PLAYGROUND_ORDER}
 
 
-@pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", ALL_NOTEBOOKS, ids=lambda p: p.stem)
 def test_cells_in_order_and_compile(path):
     cells = code_cells(path)
-    assert list(cells) == CELL_ORDER
+    assert list(cells) == ORDER[path]
     for name, src in cells.items():
         body = "\n".join("" if line.lstrip().startswith(("!", "%")) else line for line in src.splitlines())
         compile(body, f"{path.name}:{name}", "exec")
@@ -89,10 +100,11 @@ def test_settings_cell_defines_the_knobs(path):
     assert values["BUNDLES"] is None and values["REPEATS"] == 1     # defaults: one bundle, one run (as before)
 
 
-def test_shared_cells_are_identical():
-    private, public = code_cells(PRIVATE_BENCH_NOTEBOOK), code_cells(PUBLIC_BENCH_NOTEBOOK)
-    for name in SHARED_CELLS:
-        assert private[name] == public[name], f"cell {name!r} differs between the two notebooks"
+@pytest.mark.parametrize("other", [PUBLIC_BENCH_NOTEBOOK, PLAYGROUND_NOTEBOOK], ids=lambda p: p.stem)
+def test_shared_cells_are_identical(other):
+    private, cells = code_cells(PRIVATE_BENCH_NOTEBOOK), code_cells(other)
+    for name in set(private) & set(cells) - {"settings"}:
+        assert private[name] == cells[name], f"cell {name!r} differs between debug_run and {other.stem}"
 
 
 @pytest.mark.parametrize("name,file", [("DEV12", "dev12.txt"), ("DEV24", "dev24.txt"), ("PROBE8", "probe8.txt")])
@@ -131,7 +143,7 @@ def test_public_notebook_has_nothing_private():
     assert not any(s.startswith(f"{KAGGLE_OWNER}/") for s in meta["dataset_sources"])
 
 
-@pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", ALL_NOTEBOOKS, ids=lambda p: p.stem)
 def test_kernel_metadata_sources(path):
     meta = metadata(path)
     assert meta["competition_sources"] == ["gemma-4-developer-agent"]
@@ -157,10 +169,9 @@ def test_every_run_writes_a_complete_run_folder(path):
 
 
 @pytest.mark.parametrize("cell", ["playground", "scratchpad"])
-@pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)
-def test_interactive_cells_only_define_helpers(path, cell):
-    """A batch run ("Save & Run All") reaches these cells after vLLM stopped: they must not run anything."""
-    tree = ast.parse(code_cells(path)[cell])
+def test_interactive_cells_only_define_helpers(cell):
+    """A push of the playground runs as a batch (no model): these cells must only define helpers."""
+    tree = ast.parse(code_cells(PLAYGROUND_NOTEBOOK)[cell])
     top = {type(n).__name__ for n in tree.body}
     assert top <= {"Import", "ImportFrom", "Assign", "FunctionDef", "Expr"}
     assert not [n for n in tree.body if isinstance(n, ast.Expr) and not isinstance(n.value, ast.Constant)]
@@ -170,11 +181,32 @@ def test_interactive_cells_only_define_helpers(path, cell):
     assert expected <= names
 
 
-@pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)
-def test_playground_knows_every_skill_marker(path):
+def test_playground_knows_every_skill_marker():
     """The trace printer surfaces the same script markers analyze_run.py parses."""
     from utils import constants as UC
-    cell = code_cells(path)["playground"]
+    cell = code_cells(PLAYGROUND_NOTEBOOK)["playground"]
     for pattern in (UC.REPRO_GATE_PATTERN, UC.P2P_BASELINE_PATTERN, UC.P2P_CHECK_PATTERN, UC.CANDIDATE_PATTERN,
                     UC.PICKED_PATTERN):
         assert pattern.split()[0] in cell
+
+
+# ---- the interactive playground -----------------------------------------------------------------------------------
+def test_playground_loads_the_model_only_in_an_interactive_session():
+    """A push (`kaggle kernels push`) runs as Batch: it must stop before vLLM, so syncing code costs no model load."""
+    values = settings_values(PLAYGROUND_NOTEBOOK)
+    assert "KAGGLE_KERNEL_RUN_TYPE" in values["RUN_TYPE"] and values["DRY_RUN"] == "RUN_TYPE != 'Interactive'"
+    assert values["SUBMISSION_DATASET"] == f"{KAGGLE_OWNER}/{EXPERIMENTS_DATASET_SLUG}"
+    assert values["OOD_STATEMENT"] == "g1"
+
+
+def test_playground_metadata_is_private_cpu_and_never_the_submit_dataset():
+    meta = metadata(PLAYGROUND_NOTEBOOK)
+    assert meta["is_private"] is True and meta["enable_gpu"] is False     # GPU is chosen in the editor session
+    assert meta["id"] == f"{KAGGLE_OWNER}/gemma4-agent-playground"
+    assert f"{KAGGLE_OWNER}/{EXPERIMENTS_DATASET_SLUG}" in meta["dataset_sources"]
+    assert f"{KAGGLE_OWNER}/{SUBMISSION_DATASET_SLUG}" not in meta["dataset_sources"]
+
+
+@pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)
+def test_batch_notebooks_have_no_interactive_cells(path):
+    assert not {"playground", "scratchpad"} & set(code_cells(path))

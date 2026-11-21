@@ -29,6 +29,7 @@ gemma4-developer-agent-kaggle/
 ├── kaggle_notebooks/         # Notebooks that run ON Kaggle (pushed with `kaggle kernels push -p <folder>`)
 │   ├── debug_run/            #   PRIVATE 31B bench: our experiments dataset on dev12/dev24/OOD-45 (never submitted)
 │   ├── eval_bench/           #   Public-ready copy (sample_submission default); unpublished until reviewed
+│   ├── playground/           #   PRIVATE interactive 31B: one task / one stage at a time (model loads only in the editor)
 │   └── submit/               #   CPU: builds submission.zip from our dataset; this one is submitted
 ├── experiments/              # submissions_tracker.md (results per version), local_eval_harness.md (harness design),
 │   │                         # backlog.md (deferred work)
@@ -208,8 +209,11 @@ python src/llm_judge/judge_traces.py --compare $S/v4c $S/v5
 
 ### Playground (interactive, one task at a time)
 
-In the Kaggle editor (GPU L4x4, quota runs while the session is open, also when idle): run the cells up to
-**Harness**, skip **Run** / **Leak audit** / **Summary** (it stops vLLM), run **Playground**, then:
+Separate notebook `kaggle_notebooks/playground` (Kaggle: `angelgldh/gemma4-agent-playground`): no batch cells. Open it in
+the Kaggle editor, choose GPU L4 x4, run every cell in order (vLLM ~10-15 min), then call the helpers in new cells.
+Quota runs while the session is open, idle time included. The model loads only in an editor session
+(`KAGGLE_KERNEL_RUN_TYPE == 'Interactive'`): `kaggle kernels push -p kaggle_notebooks/playground` syncs the code with a
+CPU batch run that stops before vLLM.
 
 ```python
 run_one('fastapi_14448', 'v5')               # ~5 min; each call is a new try
@@ -222,7 +226,7 @@ session without a dataset upload: `python src/utils/playground_cell.py experimen
 experiments/variants/v5 --clipboard` prints a cell to paste. It checks the session's v5 equals the repo's v5.
 Ideas that hold on 2-3 tasks go to a probe session, then to full dev24.
 
-**Scratchpad (one stage at a time, no agent).** Same session, cell **Scratchpad**: show the model exactly what one
+**Scratchpad (one stage at a time, no agent).** Same notebook, cell **Scratchpad**: show the model exactly what one
 stage would see and ask it once (seconds per try). Public tasks only.
 
 ```python

@@ -41,6 +41,7 @@ OOD45_KAGGLE_SKIP = ("urllib3_5279",)               # cannot run on the Kaggle n
 KAGGLE_NOTEBOOKS_DIR = REPO_ROOT / "kaggle_notebooks"
 PRIVATE_BENCH_NOTEBOOK = KAGGLE_NOTEBOOKS_DIR / "debug_run" / "debug_run.ipynb"   # our variants, 31B
 PUBLIC_BENCH_NOTEBOOK = KAGGLE_NOTEBOOKS_DIR / "eval_bench" / "eval_bench.ipynb"  # public-ready copy (unpublished)
+PLAYGROUND_NOTEBOOK = KAGGLE_NOTEBOOKS_DIR / "playground" / "playground.ipynb"   # interactive: one task / one stage
 
 ALLOWED_MODELS = frozenset({
     "gemma-4-31b-it-qat-w4a16-ct",

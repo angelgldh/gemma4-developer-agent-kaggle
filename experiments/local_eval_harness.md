@@ -255,9 +255,12 @@ considered and dropped (cost; the user prefers Kaggle quota).
   control/borderline ones and its target behaviour moves (judge labels + markers). Probes give direction, not proof;
   probe8 is small and public, so it can be over-fitted.
 - Budget: probe A/B ~1.3 h wall (~2.6 h quota); full dev24 confirmation ~2.2 h wall (~4.4 h quota).
-- Playground (interactive): the `playground` cell defines `run_one` / `show_trace` / `compare_one` / `show_patch` on
-  the loaded model (definitions only, so batch runs are unaffected; `harness` holds `make_evaluator` shared with the
-  batch `run` cell). Variants stay in the repo: `src/utils/playground_cell.py` prints a cell that rebuilds a variant
+- Playground (interactive): its own notebook `kaggle_notebooks/playground` (install, settings, task sets, setup, vllm,
+  harness, playground, scratchpad; no run / leak_audit / summary), so nothing in it can stop vLLM or start a batch run.
+  Shared cells stay identical to debug_run (tests). `DRY_RUN = KAGGLE_KERNEL_RUN_TYPE != 'Interactive'`: a push syncs
+  code on CPU and stops before vLLM; an editor session loads the model. The `playground` cell defines `run_one`
+  (`live=True` streams each step) / `show_trace` / `compare_one` / `show_patch`; `harness` holds `make_evaluator`,
+  shared with debug_run's batch `run` cell. Variants stay in the repo: `src/utils/playground_cell.py` prints a cell that rebuilds a variant
   from the session's base bundle (changed/added/deleted text files, base checked by sha256, official
   validate_directory). Claude cannot see a live Kaggle session, so `show_trace` output is pasted into the chat.
 - Flow: playground (2-3 tasks, anecdotal) -> probe session (probe8, A/B batch) -> full dev24 (timing gate) -> submit.
