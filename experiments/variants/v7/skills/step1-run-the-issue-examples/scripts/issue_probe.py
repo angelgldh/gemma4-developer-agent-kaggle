@@ -3,7 +3,9 @@
 Why: a small model fixes far more tasks when the result of an experiment is already in its context, and it rarely
 runs one when only told to. So the examples written in the issue are run for it, with no judgement needed.
 
-  first call:   args={"issue": "<the problem statement, verbatim>"}
+  first call:   args={"code": "<the issue's Python example, copied>", "expected": "<the output the issue says it should
+                give, if it says>"}   runs it and compares; lists where the names it uses are defined.
+  or:           args={"issue": "<the problem statement, verbatim>"}
                 runs up to 3 Python examples (```python / py / pycon / unlabeled Python, >>> sessions) and compares
                 each with the output block the issue shows after it (expected, or the reported buggy output);
                 lists where the names the issue uses are defined, and the repo frames of any traceback.
@@ -333,7 +335,8 @@ def run_new(examples: list[dict], repo: Path, timeout: int, state: dict, origin:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--issue", help="the problem statement, verbatim")
-    ap.add_argument("--code", help="one small experiment script you wrote")
+    ap.add_argument("--code", help="the issue's Python example (copied), or one small experiment you wrote")
+    ap.add_argument("--expected", help="the output the issue says the example should give (optional)")
     ap.add_argument("--after", nargs="?", const="yes", help="re-run every stored experiment on the current code")
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
     ap.add_argument("--repo")
@@ -366,11 +369,15 @@ def main() -> int:
         return 0
 
     if args.code:
-        lines, bug, frames = run_new([{"mode": "script", "source": args.code, "shown": None, "label": None}], repo,
-                                     args.timeout, state, "yours")
+        example = {"mode": "session", "source": session_statements(args.code)[0], "shown": None, "label": None} \
+            if ">>> " in args.code else {"mode": "script", "source": args.code, "shown": None, "label": None}
+        if args.expected:
+            example.update(shown=args.expected, label="expected")
+        lines, bug, frames = run_new([example], repo, args.timeout, state, "the example")
+        locations = list(dict.fromkeys(frames + locate(repo, names_in("", [example]))))[:MAX_LOCATIONS]
         save_state(repo, state)
         print(f"ISSUE_PROBE examples=1 ran=1 bug_shown={bug} frames={len(frames)}")
-        print(cap("\n".join(lines) + '\nAfter editing, call args={"after": "yes"} to see it again on the new code.'))
+        print(cap(report(lines, locations, True)))
         return 0
 
     if not args.issue:
@@ -385,17 +392,22 @@ def main() -> int:
     locations = list(dict.fromkeys(frames + locate(repo, names_in(args.issue, examples), with_docs)))[:MAX_LOCATIONS]
     save_state(repo, state)
     print(f"ISSUE_PROBE examples={found} ran={len(examples)} bug_shown={bug} frames={len(frames)}")
-    body = ["EXPERIMENTS (the issue's examples, run on the unchanged code)"]
-    if examples:
+    print(cap(report(lines, locations, bool(examples))))
+    return 0
+
+
+def report(lines: list[str], locations: list[str], ran: bool) -> str:
+    body = ["EXPERIMENTS (run on the unchanged code)"]
+    if ran:
         body += lines
     else:
         body.append("No runnable Python example in the issue. To check the behaviour yourself, run ONE small script: "
                     'args={"code": "<imports + the call the issue describes + print(...)>"}.')
-    body.append("LOCATE (where the names the issue uses are defined; experiment frames first)")
-    body += [f"  {loc}" for loc in locations] or ["  (no definition found for the names in the issue: use git grep)"]
+    body.append("LOCATE (where the names used are defined; experiment frames first)")
+    body += [f"  {loc}" for loc in locations] or ["  (no definition found for these names: use git grep)"]
     readable = [loc for loc in locations if span_lines(loc.split()[0]) <= LONG_SPAN or " in " in loc]
     top = readable[0].split()[0] if readable else None
-    memo = "MEMO: " + (lines[0].split("] ", 1)[1][:120] if examples else "no runnable example") + (
+    memo = "MEMO: " + (lines[0].split("] ", 1)[1][:120] if ran and lines else "no runnable example") + (
         f"; top location {top}" if top else "")
     body.append(memo)
     if top and re.match(r".+:\d+", top):
@@ -403,8 +415,7 @@ def main() -> int:
         start = rng.split("-")[0].split(" ")[0]
         body.append(f"NEXT: read_file {path} start_line={start} (about 60 lines), then edit; after the edit call "
                     'this script with args={"after": "yes"}')
-    print(cap("\n".join(body)))
-    return 0
+    return "\n".join(body)
 
 
 if __name__ == "__main__":

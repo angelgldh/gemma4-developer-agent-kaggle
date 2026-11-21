@@ -415,3 +415,15 @@ def test_issue_probe_locate_prefers_specific_source_definitions(path, repo, tmp_
     locate = out.split("LOCATE", 1)[1]
     assert "pkg/padding.py:12-13" in locate and "docs_src" not in locate and "pkg/big.py" not in locate
     assert "NEXT: read_file pkg/padding.py start_line=12" in out
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+def test_issue_probe_runs_a_copied_example_with_its_expected_output(path, repo, tmp_path) -> None:
+    """The first call in v7 passes the issue's code (short, copyable), not the whole statement."""
+    r = probe(path, repo, tmp_path, "--code", "from pkg.padding import pad\nprint(pad('x').v)", "--expected", "X")
+    m = marker(r.stdout)
+    assert m["ran"] == 1 and m["bug_shown"] == 1 and "DIFFERS from the expected output" in r.stdout
+    assert "pkg/padding.py:12-13" in r.stdout and "NEXT: read_file pkg/padding.py" in r.stdout     # LOCATE too
+    apply_fix(repo)
+    after = probe(path, repo, tmp_path, "--after", "yes")
+    assert marker(after.stdout, "ISSUE_PROBE_AFTER")["now_expected"] == 1

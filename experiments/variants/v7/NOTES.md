@@ -17,3 +17,7 @@
   rework. Use check: tasks where the first call is issue_probe; ISSUE_PROBE_AFTER after an edit.
 - Risks: the long `issue` string argument (delimiter slips, rejected calls: measure); issue code that hangs (15 s per
   example, 40 s total).
+- Deviation after the E4B smoke (2026-11-21, planned fallback): passing the whole statement as `issue` failed (E4B
+  passed only the title once and could not emit the call at all on a long PR-template statement). The first call now
+  passes the issue's Python code (`code`, copied) and optionally `expected` (the output the task says it should give);
+  no code -> one short model-written script. The script keeps `issue` for offline scoring (check_probe).
