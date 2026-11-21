@@ -154,7 +154,7 @@ def run_example(example: dict, repo: Path, timeout: int) -> dict:
         runner.write_text(RUNNER)
         try:
             r = subprocess.run([sys.executable, "-B", str(runner), str(payload)], cwd=repo, env=env,
-                               capture_output=True, text=True, timeout=timeout)
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             return {"status": "TIMEOUT", "output": f"(no result after {timeout} s)", "exception": None}
     out = (r.stdout + r.stderr).strip()

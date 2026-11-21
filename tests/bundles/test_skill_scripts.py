@@ -427,3 +427,11 @@ def test_issue_probe_runs_a_copied_example_with_its_expected_output(path, repo, 
     apply_fix(repo)
     after = probe(path, repo, tmp_path, "--after", "yes")
     assert marker(after.stdout, "ISSUE_PROBE_AFTER")["now_expected"] == 1
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+def test_issue_probe_examples_get_no_keyboard_input(path, repo, tmp_path) -> None:
+    import time
+    t0 = time.time()
+    r = probe(path, repo, tmp_path, "--code", "name = input('your name: ')\nprint(name)", "--timeout", "10")
+    assert time.time() - t0 < 8 and "TIMEOUT" not in r.stdout and "EOFError" in r.stdout

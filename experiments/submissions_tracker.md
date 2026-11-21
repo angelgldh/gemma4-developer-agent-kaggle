@@ -335,3 +335,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 - E4B smoke 1 (`v7_e4b_smoke`, rich_3052 + fastapi_14479): object args accepted, but E4B passed only the issue title
   once and could not emit the call at all on the long fastapi statement (3 nudges, 0 tool calls). Fix (planned
   fallback, commit a84d78a): the first call passes the issue's Python code + optional expected output.
+- E4B smoke 2 (`v7_e4b_smoke2`, same 2 tasks, copied-code first call): the step fired on both; fastapi_14479 showed
+  the AssertionError with 5 repo frames (to analyze_param), rich_3052 the TypeError on `case_sensitive` and located
+  Prompt.ask; after E4B's edit the re-run showed the change (rich: the error moved from ask() to __init__(): the
+  fix was incomplete). 0/2 solved (E4B). Fix: examples run with no stdin (Prompt.ask would wait for input).
