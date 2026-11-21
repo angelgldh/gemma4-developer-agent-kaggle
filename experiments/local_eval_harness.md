@@ -238,6 +238,30 @@ Design and decisions:
 - Local caveat: Ollama serves one request at a time, so v6's parallel fixers run serially on the Mac (local v6 time
   is an upper bound; vLLM batches them on Kaggle).
 
+## Probe sessions: fast 31B A/B on Kaggle (2026-11-20)
+
+Why: E4B cannot carry the tests-first routine (v5 E4B 1/18 before the queue was stopped), so variants are judged on
+31B, and a full dev24 session per bundle (~2 h) is too slow with ~30 h of quota to Dec 2. Paid cloud GPUs were
+considered and dropped (cost; the user prefers Kaggle quota).
+
+- `probe8` (`experiments/task_sets/probe8.txt`): 3 borderline + 4 fix-quality failures + 1 control, chosen from the
+  31B dev24 runs v3b/v4b/v4c with the judge. Public dev tasks only; OOD-45 stays held out.
+- `debug_run` settings `BUNDLES` (folders in the experiments dataset, uploaded with several `--src`) and `REPEATS`.
+  The model loads once; runs interleave per task so every bundle sees the same server conditions. Each run writes
+  `runs/<bundle>[_r<k>]/{debug_out,results}`, a complete run folder for the existing tools. `BUNDLES=None, REPEATS=1`
+  keeps the old single-run layout.
+- `analyze_run.py --compare` counts repeats per task (k/N table, wins/losses by solve rate) instead of overwriting.
+- Decision rule: a variant goes to a full dev24 run only if it fixes >= 1 fix-quality task without losing the
+  control/borderline ones and its target behaviour moves (judge labels + markers). Probes give direction, not proof;
+  probe8 is small and public, so it can be over-fitted.
+- Budget: probe A/B ~1.3 h wall (~2.6 h quota); full dev24 confirmation ~2.2 h wall (~4.4 h quota).
+- Playground (interactive): the `playground` cell defines `run_one` / `show_trace` / `compare_one` / `show_patch` on
+  the loaded model (definitions only, so batch runs are unaffected; `harness` holds `make_evaluator` shared with the
+  batch `run` cell). Variants stay in the repo: `src/utils/playground_cell.py` prints a cell that rebuilds a variant
+  from the session's base bundle (changed/added/deleted text files, base checked by sha256, official
+  validate_directory). Claude cannot see a live Kaggle session, so `show_trace` output is pasted into the chat.
+- Flow: playground (2-3 tasks, anecdotal) -> probe session (probe8, A/B batch) -> full dev24 (timing gate) -> submit.
+
 ## Using it in the iteration cycle
 
 1. Idea (from failure labels of the last run) → 2. variant bundle (one change) → 3. overnight A/B on the dev set →

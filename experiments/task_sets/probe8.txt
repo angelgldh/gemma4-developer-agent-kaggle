@@ -1,0 +1,11 @@
+# probe8: 8 dev24 tasks for quick 31B A/B probe sessions (debug_run TASK_SET='probe8'), picked 2026-11-20
+# from the 31B dev24 runs v3b / v4b / v4c (local re-grade + LLM judge). Public dev tasks only, never OOD-45.
+# Direction only: a probe win must be confirmed on full dev24 before any submission (overfitting risk).
+requests_7328  # borderline: solved by v3b and v4b, lost by v4c (fix_wrong_detail)
+rich_4070  # borderline: solved by v4b, lost by v4c (explore_over_exploration)
+httpx_3672  # borderline: lost by v3b, solved by v4b and v4c
+fastapi_14448  # fix quality: fix_incomplete in v4c
+rich_3535  # fix quality: fix_incomplete in v4c
+fastapi_14986  # fix quality: understand_misread_spec in v4c
+fastapi_15763  # fix quality: understand_misread_spec in v4c
+rich_3905  # control: solved by v3b, v4b and v4c on 31B (regressions show up here)

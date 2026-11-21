@@ -20,7 +20,7 @@ gemma4-developer-agent-kaggle/
 │   └── adapters/             #   Optional LoRA adapters (weights gitignored, trained on Kaggle)
 ├── src/                      # Tooling, never shipped in the submission (installed editable: `pip install -e .`)
 │   ├── common/constants.py   #   Repo-wide constants (paths, competition ids, allowed models)
-│   ├── utils/                #   Plain Python (.venv): package.py (validate + zip), analyze_run.py, upload_dataset.py
+│   ├── utils/                #   Plain Python (.venv): package.py (validate + zip), analyze_run.py, upload_dataset.py, playground_cell.py
 │   ├── local_eval/           #   Offline Mac eval harness (harness venv): Ollama + Docker sandbox
 │   ├── llm_judge/            #   Failure-mode labels per trace, Claude as judge (.venv; headless `claude -p`)
 │   └── check.sh              #   Lint + tests + bundle validation + harness self-check (run before commits/long runs)
@@ -189,6 +189,38 @@ python src/llm_judge/judge_traces.py --compare data/runs/<baseline> data/runs/<v
 
 Grade locally: the notebook's own Phase 2 installs no task dependencies for public tasks and under-counts them.
 Costs (31B, ~4 min/task + ~10 min vLLM start): dev24 ~1.8 h wall / ~3.5 h L4x4 quota; OOD-45 (31) ~2.3 h / ~4.5 h.
+
+### Probe sessions (quick A/B on 31B)
+
+Parent and variant in one session on `probe8` (8 dev24 tasks: borderline, fix-quality failures, one control;
+`experiments/task_sets/probe8.txt`). The model loads once; tasks run interleaved (task 1 with A then B, ...).
+~1.3 h wall / ~2.6 h quota for 2 bundles x 1 repeat. Direction only: confirm a probe win on full dev24.
+
+```bash
+python src/utils/upload_dataset.py --src experiments/variants/v4c experiments/variants/v5 --dataset experiments --yes
+# settings cell: BUNDLES = ['v4c', 'v5'], TASK_SET = 'probe8', REPEATS = 1 (or 2); push only after asking
+kaggle kernels output angelgldh/gemma4-agent-debug-run -p data/runs/probe_<date>
+S=data/runs/probe_<date>/runs                       # one complete run folder per bundle (and repeat)
+for r in $S/*/; do $PY src/local_eval/grade_patches.py $r --source public; python src/llm_judge/judge_traces.py $r; done
+python src/utils/analyze_run.py --compare $S/v4c/regraded $S/v5/regraded          # repeats: $S/v4c_r1/regraded,$S/v4c_r2/regraded
+python src/llm_judge/judge_traces.py --compare $S/v4c $S/v5
+```
+
+### Playground (interactive, one task at a time)
+
+In the Kaggle editor (GPU L4x4, quota runs while the session is open, also when idle): run the cells up to
+**Harness**, skip **Run** / **Leak audit** / **Summary** (it stops vLLM), run **Playground**, then:
+
+```python
+run_one('fastapi_14448', 'v5')               # ~5 min; each call is a new try
+show_trace('fastapi_14448', 'v5')            # compact steps + skill-script markers; paste it into the chat
+compare_one('fastapi_14448', 'v5', 'v5b')    # latest tries side by side
+```
+
+A new variant is made in the repo (`experiments/variants/v5b`, one change + NOTES.md), then brought into the running
+session without a dataset upload: `python src/utils/playground_cell.py experiments/variants/v5b --base
+experiments/variants/v5 --clipboard` prints a cell to paste. It checks the session's v5 equals the repo's v5.
+Ideas that hold on 2-3 tasks go to a probe session, then to full dev24.
 
 ## Key dates (11:59 PM UTC)
 

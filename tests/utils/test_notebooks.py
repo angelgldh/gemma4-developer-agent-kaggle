@@ -25,9 +25,10 @@ from common.constants import (
 )
 from common.repo_utils import read_id_file
 
-CELL_ORDER = ["install", "settings", "task_sets", "setup", "vllm", "run", "leak_audit", "summary"]
+CELL_ORDER = ["install", "settings", "task_sets", "setup", "vllm", "harness", "run", "leak_audit", "summary",
+              "playground"]
 SHARED_CELLS = [c for c in CELL_ORDER if c != "settings"]
-SETTINGS_NAMES = {"SUBMISSION_DATASET", "TASK_SET", "OOD_SUBSET", "OOD_STATEMENT", "MAX_TASKS", "DRY_RUN"}
+SETTINGS_NAMES = {"SUBMISSION_DATASET", "BUNDLES", "REPEATS", "TASK_SET", "OOD_SUBSET", "OOD_STATEMENT", "MAX_TASKS", "DRY_RUN"}
 TASK_SETS_DIR = REPO_ROOT / "experiments" / "task_sets"
 OOD45_CALIBRATED_IDS = REPO_ROOT / "data" / "local_eval" / "logs" / "ood45_calibrated.txt"
 COMMON_SOURCES = {"wheelhouse": "metric/gemma-4-developer-agent-wheelhouse", "ood45": OOD45_KAGGLE_DATASET}
@@ -85,6 +86,7 @@ def test_settings_cell_defines_the_knobs(path):
     assert SETTINGS_NAMES <= set(values)
     assert values["DRY_RUN"] is False
     assert values["OOD_STATEMENT"] == "g1"          # the rewritten statement, never the original PR text
+    assert values["BUNDLES"] is None and values["REPEATS"] == 1     # defaults: one bundle, one run (as before)
 
 
 def test_shared_cells_are_identical():
@@ -93,7 +95,7 @@ def test_shared_cells_are_identical():
         assert private[name] == public[name], f"cell {name!r} differs between the two notebooks"
 
 
-@pytest.mark.parametrize("name,file", [("DEV12", "dev12.txt"), ("DEV24", "dev24.txt")])
+@pytest.mark.parametrize("name,file", [("DEV12", "dev12.txt"), ("DEV24", "dev24.txt"), ("PROBE8", "probe8.txt")])
 def test_dev_lists_match_task_set_files(name, file):
     assert task_list(PRIVATE_BENCH_NOTEBOOK, name) == read_id_file(TASK_SETS_DIR / file)
 
@@ -137,3 +139,39 @@ def test_kernel_metadata_sources(path):
     assert meta["model_sources"] == [MODEL_31B]
     assert meta["enable_internet"] is False
     assert meta["code_file"] == path.name
+
+
+@pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)
+def test_probe_set_is_selectable_and_inside_dev24(path):
+    assert "'probe8': PROBE8" in code_cells(path)["setup"]
+    assert set(task_list(path, "PROBE8")) <= set(task_list(path, "DEV24"))
+
+
+@pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)
+def test_every_run_writes_a_complete_run_folder(path):
+    """Each (bundle, repeat) run gets its own debug_out/ + results/, the layout grade_patches/analyze_run read."""
+    cells = code_cells(path)
+    assert "run['dir'] / 'results'" in cells["harness"]
+    assert "run['dir'] / 'debug_out' / 'run_info.json'" in cells["summary"]
+    assert "for run in RUNS" in cells["leak_audit"]
+
+
+@pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)
+def test_playground_only_defines_helpers(path):
+    """A batch run ("Save & Run All") reaches the playground cell after vLLM stopped: it must not run anything."""
+    tree = ast.parse(code_cells(path)["playground"])
+    top = {type(n).__name__ for n in tree.body}
+    assert top <= {"Import", "ImportFrom", "Assign", "FunctionDef", "Expr"}
+    assert not [n for n in tree.body if isinstance(n, ast.Expr) and not isinstance(n.value, ast.Constant)]
+    names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    assert {"run_one", "show_trace", "compare_one", "show_patch"} <= names
+
+
+@pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)
+def test_playground_knows_every_skill_marker(path):
+    """The trace printer surfaces the same script markers analyze_run.py parses."""
+    from utils import constants as UC
+    cell = code_cells(path)["playground"]
+    for pattern in (UC.REPRO_GATE_PATTERN, UC.P2P_BASELINE_PATTERN, UC.P2P_CHECK_PATTERN, UC.CANDIDATE_PATTERN,
+                    UC.PICKED_PATTERN):
+        assert pattern.split()[0] in cell

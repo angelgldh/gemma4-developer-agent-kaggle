@@ -69,6 +69,10 @@ TIMEOUT_ERROR_PATTERN = r"timeout|timed out"
 DEFAULT_CALL_CAP = 28                                    # used when a run has no run_info.json eval_section
 OBSERVATION_KEYS = ("status", "exit_code", "error", "stdout", "stderr", "content", "patch_size", "files_changed")
 
+# ---- playground sync cell (playground_cell.py) ---------------------------------------------------------------------
+PYCACHE_DIR = "__pycache__"
+PLAYGROUND_BINARY_SUFFIXES = frozenset({".safetensors"})   # cannot be pasted into a cell: they come with the dataset
+
 # ---- Kaggle dataset upload (upload_dataset.py) -------------------------------------------------------------------
 DATASET_KINDS = {  # --dataset choice -> (slug, title). Titles must be 6-50 characters.
     "submission": (SUBMISSION_DATASET_SLUG, "Gemma4 Coding Agent Dec2026"),
