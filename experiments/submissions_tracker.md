@@ -23,8 +23,8 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | v2 | 2026-11-12 | a6c690d | 31B | Visible pytest exit code in the verify step | dev12 31B: 6/12 (local re-grade) | 0.15 | scored (ref 58277375) |
 | v3 | 2026-11-14 | a5b2b82 | 31B | = variant v3b: tool call every turn, narrow reads, small edits, syntax check before tests | dev24 E4B: 5/24 (same as v2, better behaviour); 31B dev24: 11/24 (local re-grade) | 0.13 | scored (ref 58346249) |
 | v4 | 2026-11-16 | 17e223c | 31B | = variant v4a: 60-call cap, five-step routine prompt, 4 step skills + 3 helper scripts, graph tools | 31B dev24 run in progress (debug_run v6); E4B smoke: rich_3905 resolved 2/2 | **timed out** (no score) | error: over 12 h (ref 58437153) |
-| v5 | 2026-11-20 | 3fe8678 | 31B | = variant v4c: v4b fitted to time (thinking 2048, 40 calls, 6 min, no graph tools) | 31B dev24 time check NOT run before submitting (user's call) | pending | submitted (ref 58619959) |
-| v6 | 2026-11-21 | (this commit) | 31B | = variant v6: SequentialAgent analyst (repro + locate + P2P baseline) -> 2 parallel fixers (SEARCH/REPLACE) -> selector (candidates.py pick, always submits); 6 min / 40 calls | never run on 31B; E4B spike only (rich_3905 unresolved, 610 s of 720) | pending | submitting (user's call: v6 as is, despite high timeout risk) |
+| v5 | 2026-11-20 | 3fe8678 | 31B | = variant v4c: v4b fitted to time (thinking 2048, 40 calls, 6 min, no graph tools) | 31B dev24 time check NOT run before submitting (user's call); 31B dev24 11/24 (run afterwards) | 0.12 | scored (ref 58619959; ~13 h from submit to score, incl. queue) |
+| v6 | 2026-11-21 | (this commit) | 31B | = variant v6: SequentialAgent analyst (repro + locate + P2P baseline) -> 2 parallel fixers (SEARCH/REPLACE) -> selector (candidates.py pick, always submits); 6 min / 40 calls | never run on 31B; E4B spike only (rich_3905 unresolved, 610 s of 720) | pending | submitted 2026-11-21 21:49 UTC (ref 58688352; user's call: v6 as is) |
 
 ---
 
@@ -308,3 +308,9 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   smaller per-task budget; a score is the first real number for the K Prize style pipeline.
 - `submission/` now holds v6; if it times out, restore the best scored bundle (`git checkout v3 -- submission/`, or
   v5 if it scores) before the next submission, and re-upload the dataset.
+- v4c (submission v5) scored **0.12** (no timeout), so the overnight rule chose v6, not v6b. The overnight watcher
+  failed: its Kaggle login expired after ~11.5 h (401 Unauthenticated from 15:57 UTC), so it never saw v4c finish
+  and nothing was submitted overnight. v6 was submitted by hand at 21:49 UTC (ref 58688352). v6b was never uploaded.
+  Lesson: a long-running watcher must re-authenticate on every check.
+- Reading: v2 0.15, v3 0.13, v4c 0.12 are all inside the leaderboard noise (~1.5-1.9 tasks SD per reading; see
+  experiments/literature_review/reports/Gold medal Gemma agent writeups.md).
