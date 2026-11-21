@@ -22,7 +22,8 @@ from common.constants import REPO_ROOT, SUBMISSION_DIR
 BUNDLES = [SUBMISSION_DIR, *sorted((REPO_ROOT / "experiments" / "variants").glob("*/"))]
 SCRIPTS = sorted(p for b in BUNDLES for p in b.glob("skills/*/scripts/*.py"))
 TESTED = {"outline_file.py", "find_related_tests.py", "check_patch.py", "repro_gate.py", "p2p_baseline.py",
-          "candidates.py"}
+          "candidates.py", "issue_probe.py"}
+FLAT_ARG_BUNDLES = ("v7a", "v7")      # bundles whose scripts take --name value (args as an object of plain strings)
 
 
 def script(name: str) -> list[Path]:
@@ -267,3 +268,150 @@ def test_repro_gate_recovers_a_test_written_into_the_repo(path: Path, repo: Path
     r = gate(path, repo, tmp_path, "before")
     assert "status=FAILS_AS_EXPECTED" in r.stdout and "moved" in r.stdout, r.stdout
     assert not (repo / "tmp").exists() and (tmp_path / "repro_test.py").read_text() == REPRO_OK
+
+
+# ---- flat string arguments (v7a, v7): run_skill_script(args={"path": "..."}) arrives as --path ... ----------------
+def flat(name: str) -> list[Path]:
+    return [p for p in script(name) if p.parents[3].name in FLAT_ARG_BUNDLES]
+
+
+@pytest.mark.parametrize("path", flat("outline_file.py") + flat("find_related_tests.py"),
+                         ids=ids(flat("outline_file.py") + flat("find_related_tests.py")))
+@pytest.mark.parametrize("via_pwd", [False, True])
+def test_flat_path_option_equals_the_positional_file(path: Path, repo: Path, tmp_path: Path, via_pwd: bool) -> None:
+    positional = run(path, repo, "pkg/padding.py", via_pwd=via_pwd, tmp=tmp_path)
+    option = run(path, repo, "--path", "pkg/padding.py", via_pwd=via_pwd, tmp=tmp_path)
+    assert option.returncode == 0 and option.stdout == positional.stdout and option.stdout.strip()
+
+
+def test_flat_arg_bundles_exist_and_document_object_args() -> None:
+    for name in FLAT_ARG_BUNDLES:
+        bundle = REPO_ROOT / "experiments" / "variants" / name
+        text = "\n".join(f.read_text() for f in [bundle / "prompts" / "system.md", *bundle.glob("skills/*/SKILL.md")])
+        assert "args=[" not in text, f"{name}: a list-shaped args example is left"
+        assert "args={" in text
+
+
+# ---- issue_probe.py (v7): run the issue's own examples, show what they print, locate -------------------------------
+ISSUE_EXPECTED = (
+    "`pad` should upper-case its text.\n\n```python\nfrom pkg.padding import pad\nprint(pad('x').v)\n```\n\n"
+    "Expected output:\n\n```\nX\n```\n")
+ISSUE_RAISES = "Calling boom fails:\n\n```python\nfrom pkg.boom import boom\nboom(0)\n```\n"
+ISSUE_PYCON = "In a shell:\n\n```pycon\n>>> from pkg.padding import pad\n>>> pad('x').v\n'x'\n```\nIt should be 'X'.\n"
+ISSUE_NO_CODE = "The `pad` helper returns the text unchanged; it should upper-case it.\n\n```bash\npip install pkg\n```\n"
+FIX = ("    return Padding(text)", "    return Padding(text.upper())")
+
+
+def probe(path: Path, repo: Path, tmp: Path, *args: str, via_pwd: bool = True) -> subprocess.CompletedProcess:
+    return run(path, repo, *args, via_pwd=via_pwd, tmp=tmp)
+
+
+def marker(out: str, name: str = "ISSUE_PROBE") -> dict[str, int]:
+    line = next(ln for ln in out.splitlines() if ln.startswith(name + " "))
+    return {k: int(v) for k, v in (kv.split("=") for kv in line.split()[1:])}
+
+
+def apply_fix(repo: Path) -> None:
+    f = repo / "pkg" / "padding.py"
+    f.write_text(f.read_text().replace(*FIX))
+
+
+def git_status(repo: Path) -> str:
+    return subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True).stdout
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+@pytest.mark.parametrize("via_pwd", [False, True])
+def test_issue_probe_runs_the_example_and_compares_with_the_expected_output(path, repo, tmp_path, via_pwd) -> None:
+    r = probe(path, repo, tmp_path, "--issue", ISSUE_EXPECTED, via_pwd=via_pwd)
+    assert r.returncode == 0, r.stderr
+    m = marker(r.stdout)
+    assert m["examples"] == 1 and m["ran"] == 1 and m["bug_shown"] == 1
+    assert "DIFFERS from the expected output" in r.stdout and "got: x" in r.stdout
+    assert "pkg/padding.py:12-13" in r.stdout and "def pad(text)" in r.stdout      # LOCATE: names used by the example
+    assert "MEMO:" in r.stdout and "NEXT:" in r.stdout
+    assert git_status(repo) == ""                                                  # state lives in .git, not the patch
+    assert (repo / ".git" / "v7_probe" / "state.json").is_file()
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+def test_issue_probe_after_an_edit_reruns_every_experiment(path, repo, tmp_path) -> None:
+    probe(path, repo, tmp_path, "--issue", ISSUE_EXPECTED)
+    unchanged = probe(path, repo, tmp_path, "--after", "yes")
+    assert marker(unchanged.stdout, "ISSUE_PROBE_AFTER") == {"changed": 0, "now_expected": 0, "experiments": 1}
+    apply_fix(repo)
+    after = probe(path, repo, tmp_path, "--after", "yes")
+    assert marker(after.stdout, "ISSUE_PROBE_AFTER") == {"changed": 1, "now_expected": 1, "experiments": 1}
+    assert "now MATCHES the expected output" in after.stdout
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+def test_issue_probe_turns_traceback_frames_into_locations(path, repo, tmp_path) -> None:
+    (repo / "pkg" / "boom.py").write_text("def boom(x):\n    return 1 / x\n")
+    r = probe(path, repo, tmp_path, "--issue", ISSUE_RAISES)
+    m = marker(r.stdout)
+    assert m["bug_shown"] == 1 and m["frames"] >= 1
+    assert "ZeroDivisionError" in r.stdout and "pkg/boom.py:2 in boom" in r.stdout
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+def test_issue_probe_replays_an_interactive_session(path, repo, tmp_path) -> None:
+    r = probe(path, repo, tmp_path, "--issue", ISSUE_PYCON)
+    assert marker(r.stdout)["ran"] == 1 and "'x'" in r.stdout
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+def test_issue_probe_without_an_example_still_locates_and_offers_one_experiment(path, repo, tmp_path) -> None:
+    r = probe(path, repo, tmp_path, "--issue", ISSUE_NO_CODE)
+    assert marker(r.stdout)["examples"] == 0
+    assert "No runnable Python example" in r.stdout and "\"code\"" in r.stdout      # bash block ignored
+    assert "def pad(text)" in r.stdout                                               # LOCATE from `pad`
+    mine = probe(path, repo, tmp_path, "--code", "from pkg.padding import pad\nprint(pad('x').v)")
+    assert "x" in mine.stdout and marker(mine.stdout)["ran"] == 1
+    apply_fix(repo)
+    after = probe(path, repo, tmp_path, "--after", "yes")
+    assert marker(after.stdout, "ISSUE_PROBE_AFTER")["changed"] == 1
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+def test_issue_probe_bounds_time_and_output(path, repo, tmp_path) -> None:
+    slow = "```python\nimport time\ntime.sleep(30)\n```\n"
+    r = probe(path, repo, tmp_path, "--issue", slow, "--timeout", "2")
+    assert "TIMEOUT" in r.stdout and marker(r.stdout)["ran"] == 1
+    loud = "```python\nfor i in range(20000):\n    print('line', i)\n```\n"
+    r = probe(path, repo, tmp_path, "--issue", loud)
+    assert len(r.stdout) <= 3600
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+def test_issue_probe_needs_an_issue_first(path, repo, tmp_path) -> None:
+    r = probe(path, repo, tmp_path, "--after", "yes")
+    assert r.returncode == 0 and "\"issue\"" in r.stdout       # tells the model what to call first
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+def test_issue_probe_does_not_call_a_missing_package_the_bug(path, repo, tmp_path) -> None:
+    env_issue = "```python\nimport some_missing_pkg_xyz\nprint(1)\n```\n"
+    r = probe(path, repo, tmp_path, "--issue", env_issue)
+    assert marker(r.stdout)["bug_shown"] == 0 and "not installed here" in r.stdout
+    own = "```python\nfrom pkg.nothing_here import f\n```\n"             # a repo module that does not exist: real error
+    assert marker(probe(path, repo, tmp_path, "--issue", own).stdout)["bug_shown"] == 1
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+def test_issue_probe_treats_a_fragment_as_incomplete_not_as_the_bug(path, repo, tmp_path) -> None:
+    fragment = "```python\nclass Item(BaseModel):\n    x: int\n\nprint(Item(x=1))\n```\n"   # BaseModel never imported
+    r = probe(path, repo, tmp_path, "--issue", fragment)
+    assert marker(r.stdout)["bug_shown"] == 0 and "INCOMPLETE" in r.stdout
+
+
+@pytest.mark.parametrize("path", script("issue_probe.py"), ids=ids(script("issue_probe.py")))
+def test_issue_probe_locate_prefers_specific_source_definitions(path, repo, tmp_path) -> None:
+    (repo / "docs_src").mkdir()
+    (repo / "docs_src" / "tutorial.py").write_text("def pad(text):\n    return text\n")      # a docs copy
+    (repo / "pkg" / "big.py").write_text("def get():\n    pass\n")                           # generic name
+    issue = "`pad` and `get` misbehave.\n\n```python\nfrom pkg.padding import pad\nprint(pad('x').v)\n```\n"
+    out = probe(path, repo, tmp_path, "--issue", issue).stdout
+    locate = out.split("LOCATE", 1)[1]
+    assert "pkg/padding.py:12-13" in locate and "docs_src" not in locate and "pkg/big.py" not in locate
+    assert "NEXT: read_file pkg/padding.py start_line=12" in out
