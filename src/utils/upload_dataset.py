@@ -18,6 +18,8 @@ What it does:
 Two private datasets (`--dataset`):
 - `submission` (default): what the submit notebook packages (it reads the LATEST version), so only promoted versions.
 - `experiments`: variants for 31B debug runs (`kaggle_notebooks/debug_run`); never read by the submit notebook.
+  Several `--src` (experiments only) put each bundle in its own folder named after it (v4c/, v5/, ...), for a probe
+  session that runs parent and variant in one notebook (debug_run setting BUNDLES = ['v4c', 'v5']).
 
 Dry run by default: prints what it would upload and the exact command. Add --yes to upload.
 
@@ -26,6 +28,7 @@ Usage:
     python src/utils/upload_dataset.py --yes              # upload (message defaults to tag + commit)
     python src/utils/upload_dataset.py --yes -m "v1 retry"
     python src/utils/upload_dataset.py --src experiments/variants/v3b --dataset experiments --yes
+    python src/utils/upload_dataset.py --src experiments/variants/v4c experiments/variants/v5 --dataset experiments --yes
 """
 
 from __future__ import annotations
@@ -59,6 +62,18 @@ def dataset_metadata(kind: str = DEFAULT_DATASET_KIND) -> dict:
             "licenses": [{"name": DATASET_LICENSE}]}
 
 
+def bundle_folders(srcs: list[Path], kind: str) -> dict[Path, str]:
+    """Bundle -> folder inside the dataset: one bundle sits at the root; several get one folder each (their name)."""
+    if len(srcs) == 1:
+        return {srcs[0]: ""}
+    if kind != "experiments":
+        raise ValueError("several bundles go only to the experiments dataset (the submit notebook reads one bundle)")
+    names = [s.name for s in srcs]
+    if len(set(names)) != len(names):
+        raise ValueError(f"bundle folder names must be unique: {names}")
+    return {s: s.name for s in srcs}
+
+
 def dataset_exists(ref: str) -> bool:
     r = subprocess.run([kaggle_cli(), "datasets", "status", ref], capture_output=True, text=True)
     return r.returncode == 0 and "404" not in (r.stdout + r.stderr) and "not found" not in (r.stdout + r.stderr).lower()
@@ -66,7 +81,7 @@ def dataset_exists(ref: str) -> bool:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--src", default=str(SUBMISSION_DIR))
+    ap.add_argument("--src", nargs="+", default=[str(SUBMISSION_DIR)], help="bundle folder(s)")
     ap.add_argument("--dataset", choices=sorted(DATASET_KINDS), default=DEFAULT_DATASET_KIND,
                     help="submission = read by the submit notebook; experiments = variants for debug runs")
     ap.add_argument("-m", "--message", help="version note (default: '<tag> <commit>')")
@@ -74,37 +89,46 @@ def main() -> int:
     ap.add_argument("--allow-dirty", action="store_true", help="upload even if --src has uncommitted changes")
     args = ap.parse_args()
 
-    src = Path(args.src).resolve()
     ref = dataset_ref(args.dataset)
-
-    # 1. validate
-    result = BundleValidator(src).validate()
-    report, files = result.report, result.files
-    for w in report.warnings:
-        print(f"WARN  {w}")
-    if report.errors:
-        for e in report.errors:
-            print(f"ERROR {e}")
-        print("Validation failed; nothing uploaded.")
+    try:
+        folders = bundle_folders([Path(s).resolve() for s in args.src], args.dataset)
+    except ValueError as exc:
+        print(exc)
         return 1
 
-    # 2. git state
-    rel = src.relative_to(REPO_ROOT).as_posix() if src.is_relative_to(REPO_ROOT) else None
-    dirty = rel is not None and bool(git("status", "--porcelain", "--", rel))
+    # 1. validate every bundle, 2. refuse uncommitted ones
+    staged: dict[Path, list[Path]] = {}
+    any_dirty = False
+    for src in folders:
+        result = BundleValidator(src).validate()
+        report = result.report
+        for w in report.warnings:
+            print(f"WARN  {src.name}: {w}")
+        if report.errors:
+            for e in report.errors:
+                print(f"ERROR {src.name}: {e}")
+            print("Validation failed; nothing uploaded.")
+            return 1
+        rel = src.relative_to(REPO_ROOT).as_posix() if src.is_relative_to(REPO_ROOT) else None
+        dirty = rel is not None and bool(git("status", "--porcelain", "--", rel))
+        if dirty and not args.allow_dirty:
+            print(f"{rel}/ has uncommitted changes. Commit (and tag) first, or pass --allow-dirty.")
+            return 1
+        any_dirty |= dirty
+        staged[src] = result.files
     commit = git("rev-parse", "--short", "HEAD") or "nogit"
     tag = git("describe", "--tags", "--exact-match", "HEAD") or "untagged"
-    if dirty and not args.allow_dirty:
-        print(f"{rel}/ has uncommitted changes. Commit (and tag) first, or pass --allow-dirty.")
-        return 1
-    message = args.message or f"{src.name} {tag} {commit}" + (" (dirty)" if dirty else "")
+    names = "+".join(s.name for s in folders)
+    message = args.message or f"{names} {tag} {commit}" + (" (dirty)" if any_dirty else "")
 
-    # 3. stage
+    # 3. stage (one bundle at the root, several in one folder each)
     stage = Path(tempfile.mkdtemp(prefix="kaggle_ds_"))
     (stage / "dataset-metadata.json").write_text(json.dumps(dataset_metadata(args.dataset), indent=2))
-    for f in files:
-        dest = stage / DATASET_FOLDER / f.relative_to(src)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(f, dest)
+    for src, files in staged.items():
+        for f in files:
+            dest = stage / DATASET_FOLDER / folders[src] / f.relative_to(src)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dest)
 
     exists = dataset_exists(ref)
     if exists:
