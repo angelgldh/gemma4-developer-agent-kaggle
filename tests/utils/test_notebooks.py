@@ -108,7 +108,8 @@ def test_shared_cells_are_identical(other):
         assert private[name] == cells[name], f"cell {name!r} differs between debug_run and {other.stem}"
 
 
-@pytest.mark.parametrize("name,file", [("DEV12", "dev12.txt"), ("DEV24", "dev24.txt"), ("PROBE8", "probe8.txt")])
+@pytest.mark.parametrize("name,file", [("DEV12", "dev12.txt"), ("DEV24", "dev24.txt"), ("PROBE8", "probe8.txt"),
+                                       ("ISSUE_EXAMPLES14", "issue_examples14.txt")])
 def test_dev_lists_match_task_set_files(name, file):
     assert task_list(PRIVATE_BENCH_NOTEBOOK, name) == read_id_file(TASK_SETS_DIR / file)
 
