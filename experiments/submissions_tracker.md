@@ -314,3 +314,18 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   Lesson: a long-running watcher must re-authenticate on every check.
 - Reading: v2 0.15, v3 0.13, v4c 0.12 are all inside the leaderboard noise (~1.5-1.9 tasks SD per reading; see
   experiments/literature_review/reports/Gold medal Gemma agent writeups.md).
+
+## v7a / v7: run the issue's examples first (built 2026-11-21, from the gold write-ups)
+
+- Source: experiments/literature_review/reports/Gold medal Gemma agent writeups.md (Moving Failures: experiment
+  results in context 3.4% -> 35% on hard tasks; opt-in probes unused; single solver; flat args; 12 h fit).
+- `v7a` (parent v4c): 5-min cap (worst case 11.3 h) + script args as an object of plain strings. Control for v7.
+- `v7` (parent v7a): forced first call `issue_probe.py` with the statement verbatim: runs up to 3 Python examples
+  from the issue on the unchanged code, compares with the output the issue shows, repo traceback frames ->
+  locations, LOCATE of the names the issue uses (no docs copies, no generic names, long spans last); no example ->
+  offers one model-written experiment; `after` re-runs them after the edit. Pass bar in v7/NOTES.md.
+- Coverage: runnable examples in 14/129 public statements (task set issue_examples14), 30/45 OOD-45 statements.
+- Offline check, no model (`check_probe`, local Python, reference fix): on issue_examples14, 3 VALID (an example
+  shows the bug and changes with the real fix: fastapi_14479, rich_3052, rich_3894), 8 NO_SIGNAL (examples run but do
+  not react: fastapi apps defined but never exercised, fragments), 3 NO_EXAMPLE (extractor rejects them). So on the
+  public tasks the step can only matter on ~3 tasks; the user-style OOD-45 statements are where it could matter more.

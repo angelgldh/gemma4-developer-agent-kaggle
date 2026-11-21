@@ -245,3 +245,40 @@ def test_behaviour_reports_tests_first_metrics(tmp_path: Path) -> None:
     assert b["tasks that reproduced the issue"] == 1 and b["tasks NO_REPRO"] == 1
     assert b["resolved among NO_REPRO"] == 1 and b["tasks with repro FIXED"] == 1
     assert b["tasks where P2P caught a regression"] == 1 and b["tasks that tried candidates"] == 1
+
+
+# ---- v7: the issue's examples run first (issue_probe.py markers) ----------------------------------------------------
+PROBE_STEPS = [
+    script_step(4, "scripts/issue_probe.py", {"issue": "..."},
+                "ISSUE_PROBE examples=2 ran=2 bug_shown=1 frames=1\nEXPERIMENTS ..."),
+    step(10, "read_file", {"filepath": "a.py"}),
+    step(20, "edit_file", {"filepath": "a.py", "old_string": "x", "new_string": "y"}),
+    script_step(25, "scripts/issue_probe.py", {"after": "yes"},
+                "ISSUE_PROBE_AFTER changed=1 now_expected=1 experiments=2\n[experiment 1] CHANGED"),
+    step(30, "submit_patch", {}),
+]
+PROBE_LATE_STEPS = [step(3, "read_file", {"filepath": "a.py"}),
+                    script_step(6, "scripts/issue_probe.py", {"issue": "..."},
+                                "ISSUE_PROBE examples=0 ran=0 bug_shown=0 frames=0\nNo runnable Python example"),
+                    step(9, "submit_patch", {})]
+
+
+def test_issue_probe_markers_and_use_check(tmp_path: Path) -> None:
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", PROBE_STEPS))
+    assert t.issue_probe == {"examples": 2, "ran": 2, "bug_shown": 1, "frames": 1}
+    assert t.probe_first and t.probe_after == {"changed": 1, "now_expected": 1, "experiments": 2}
+    late = TraceSummary.from_file(write_trace(tmp_path / "l.json", PROBE_LATE_STEPS))
+    assert late.issue_probe["examples"] == 0 and not late.probe_first and late.probe_after is None
+
+
+def test_behaviour_reports_issue_probe_metrics(tmp_path: Path) -> None:
+    run = _run(tmp_path / "r", [{"instance_id": "a", "resolved": "True", "tool_calls": "5", "duration_seconds": "30"},
+                                {"instance_id": "b", "resolved": "False", "tool_calls": "3", "duration_seconds": "9"},
+                                {"instance_id": "c", "resolved": "False", "tool_calls": "4", "duration_seconds": "60"}])
+    write_trace(run / "results" / "traces" / "trace_a.json", PROBE_STEPS)
+    write_trace(run / "results" / "traces" / "trace_b.json", PROBE_LATE_STEPS)
+    write_trace(run / "results" / "traces" / "trace_c.json", STEPS)
+    b = RunAnalysis(run).behaviour(["a", "b", "c"])
+    assert b["tasks that ran issue_probe"] == 2 and b["tasks with issue_probe as first call"] == 1
+    assert b["tasks with a runnable issue example"] == 1 and b["tasks where an example showed the bug"] == 1
+    assert b["tasks that re-ran the examples after an edit"] == 1 and b["tasks where an example now matches"] == 1

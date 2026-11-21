@@ -56,6 +56,10 @@ P2P_BASELINE_PATTERN = r"P2P_BASELINE saved=(\d+)"
 P2P_CHECK_PATTERN = r"P2P_CHECK new_failures=(\d+)"
 CANDIDATE_PATTERN = r"CANDIDATE name=(\w+) applied=(\w+) repro=([\w-]+)"
 PICKED_PATTERN = r"PICKED name=(\w+)"
+ISSUE_PROBE_PATTERN = r"ISSUE_PROBE examples=(\d+) ran=(\d+) bug_shown=(\d+) frames=(\d+)"     # v7 issue_probe.py
+ISSUE_PROBE_AFTER_PATTERN = r"ISSUE_PROBE_AFTER changed=(\d+) now_expected=(\d+) experiments=(\d+)"
+ISSUE_PROBE_SCRIPT = "issue_probe.py"
+FREE_TOOLS = frozenset({"get_status", "load_skill", "list_skills"})       # do not count as "the first call"
 # A tool call matching any of these touched the answers or the host: the task must not count.
 LEAK_PATTERNS = (r"tasks\.jsonl", r"/kaggle/input", r"test_patch", r"gold", r"/Users/", r"\.\./\.\./", r"snapshots/",
                  r"(?<!/workspace/)[\w/.-]*\.patch\b")

@@ -283,6 +283,16 @@ considered and dropped (cost; the user prefers Kaggle quota).
   corrupt; fixed by adding it). fastapi's source tree is 763 files (~22k chars, incl. docs_src), so the tree a
   localization stage sees needs pruning; requests/httpx/rich trees are 0.4-2k chars.
 
+## v7: the issue's examples run by a script (2026-11-21)
+
+- `issue_probe.py` (v7 skill step1): the model passes the statement verbatim (the issue never reaches the sandbox
+  otherwise; `run_skill_script(args={...})` becomes `--key value`). The script runs the examples judgement-free and
+  stores them in `.git/v7_probe/state.json`. Third-party `ModuleNotFoundError` -> ENV and `NameError` for a name the
+  snippet never binds -> INCOMPLETE: neither is reported as the bug.
+- Markers `ISSUE_PROBE examples= ran= bug_shown= frames=` / `ISSUE_PROBE_AFTER changed= now_expected= experiments=`;
+  analyze_run rows include the use check "tasks with issue_probe as first call".
+- Playground `check_probe(task)` scores the step without a model (original code vs reference fix).
+
 ## Using it in the iteration cycle
 
 1. Idea (from failure labels of the last run) → 2. variant bundle (one change) → 3. overnight A/B on the dev set →

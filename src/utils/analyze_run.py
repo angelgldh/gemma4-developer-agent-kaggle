@@ -211,6 +211,25 @@ class TraceSummary:
         found = self._markers(C.PICKED_PATTERN)
         return found[-1][0] if found else None
 
+    # ---- v7: the issue's own examples run first (issue_probe.py) ---------------------------------------------------
+    @property
+    def issue_probe(self) -> dict[str, int] | None:
+        """The first ISSUE_PROBE result: examples found, run, showing the bug, repo traceback frames."""
+        found = self._markers(C.ISSUE_PROBE_PATTERN)
+        return dict(zip(("examples", "ran", "bug_shown", "frames"), map(int, found[0]), strict=True)) if found else None
+
+    @property
+    def probe_first(self) -> bool:
+        """Use check: the first real tool call ran issue_probe.py."""
+        first = next((c for c in self.calls if c["name"] not in C.FREE_TOOLS), None)
+        return bool(first and str(first["args"].get("file_path", "")).endswith(C.ISSUE_PROBE_SCRIPT))
+
+    @property
+    def probe_after(self) -> dict[str, int] | None:
+        """The last re-run of the experiments after an edit."""
+        found = self._markers(C.ISSUE_PROBE_AFTER_PATTERN)
+        return dict(zip(("changed", "now_expected", "experiments"), map(int, found[-1]), strict=True)) if found else None
+
 
 # ---- one run / two runs -------------------------------------------------------------------------------------------
 @dataclass
@@ -315,6 +334,16 @@ class RunAnalysis:
                 "tasks with a P2P baseline": sum(tr.p2p_baseline_saved for tr in traces),
                 "tasks where P2P caught a regression": sum(any(n > 0 for n in tr.p2p_new_failures) for tr in traces),
                 "tasks that tried candidates": sum(bool(tr.candidates) for tr in traces),
+            })
+            probed = [tr for tr in traces if tr.issue_probe]
+            out.update({
+                "tasks that ran issue_probe": len(probed),
+                "tasks with issue_probe as first call": sum(tr.probe_first for tr in traces),
+                "tasks with a runnable issue example": sum(tr.issue_probe["examples"] > 0 for tr in probed),
+                "tasks where an example showed the bug": sum(tr.issue_probe["bug_shown"] > 0 for tr in probed),
+                "tasks that re-ran the examples after an edit": sum(tr.probe_after is not None for tr in traces),
+                "tasks where an example now matches": sum(bool(tr.probe_after and tr.probe_after["now_expected"])
+                                                          for tr in traces),
             })
             edits = [t.first_edit_seconds for t in traces if t.first_edit_seconds is not None]
             if edits:

@@ -1,0 +1,18 @@
+name: swe_agent_v7
+description: Single coding agent that first runs the issue's own examples on the unchanged code (the result is shown to it), then locates, makes a minimal edit, re-runs the examples and tests, reviews and submits.
+model: gemma-4-31b-it-qat-w4a16-ct
+instruction: !include prompts/system.md
+tools:
+  - run_command
+  - read_file
+  - edit_file
+  - write_file
+  - get_status
+  - submit_patch
+skills:
+  - skills/step1-run-the-issue-examples
+  - skills/step2-locate-code-with-grep-and-outline
+  - skills/step3-make-minimal-safe-edit
+  - skills/step4-verify-change-with-targeted-tests-in-tmp
+  - skills/step5-review-patch-and-submit
+generate_content_config: !include configs/sampling.yaml

@@ -208,3 +208,22 @@ def test_test_examples_fall_back_to_files_mentioning_the_issue(scratch):
     (root / "tests" / "test_doubles.py").write_text("# checks Calc doubling\n")
     scratch["_SP_DEFS"][TASK] = {}                 # no source file defines the issue's names
     assert scratch["related_test_files"](TASK) == ["tests/test_doubles.py"]
+
+
+# ---- v7 experiment step scored without a model -----------------------------------------------------------------------
+PROBE_SCRIPT = (Path(__file__).resolve().parents[2] / "experiments" / "variants" / "v7" / "skills"
+                / "step1-run-the-issue-examples" / "scripts" / "issue_probe.py")
+ISSUE_WITH_EXAMPLE = ("`add` is wrong:\n\n```python\nfrom pkg.core import add\nprint(add(2, 3))\n```\n\n"
+                      "Expected output:\n\n```\n5\n```\n")
+
+
+def test_check_probe_scores_the_experiment_step(scratch):
+    scratch["_sp_row"](TASK)["problem_statement"] = ISSUE_WITH_EXAMPLE
+    r = scratch["check_probe"](TASK, script=PROBE_SCRIPT, show=False)
+    assert r["verdict"] == "VALID" and r["before"]["bug_shown"] == 1 and r["after"]["now_expected"] == 1
+    assert clean(scratch) and not (scratch["sp_repo"](TASK) / ".git" / "v7_probe").exists()
+
+
+def test_check_probe_without_an_example(scratch):
+    r = scratch["check_probe"](TASK, script=PROBE_SCRIPT, show=False)          # ISSUE has no code block
+    assert r["verdict"] == "NO_EXAMPLE" and clean(scratch)

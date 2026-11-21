@@ -1,0 +1,17 @@
+# issue_examples14: public tasks whose problem statement contains a runnable Python example (v7's dev set).
+# Built 2026-11-21 from data/tasks.jsonl (fenced python/py/pycon or unlabeled block that imports, calls or assigns).
+# Public dev tasks only, never OOD-45. Mixed with gradability: check gradable_here / the census before reading solves.
+fastapi_12942  # not in dev24
+fastapi_14297  # not in dev24
+fastapi_14303  # not in dev24
+fastapi_14356  # not in dev24
+fastapi_14463  # in dev24
+fastapi_14479  # in dev24
+fastapi_14616  # not in dev24
+fastapi_14786  # in dev24
+fastapi_14794  # not in dev24
+fastapi_14873  # not in dev24
+fastapi_5077  # not in dev24
+requests_7433  # not in dev24
+rich_3052  # not in dev24
+rich_3894  # not in dev24
