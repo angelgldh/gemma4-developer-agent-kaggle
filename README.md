@@ -222,6 +222,20 @@ session without a dataset upload: `python src/utils/playground_cell.py experimen
 experiments/variants/v5 --clipboard` prints a cell to paste. It checks the session's v5 equals the repo's v5.
 Ideas that hold on 2-3 tasks go to a probe session, then to full dev24.
 
+**Scratchpad (one stage at a time, no agent).** Same session, cell **Scratchpad**: show the model exactly what one
+stage would see and ask it once (seconds per try). Public tasks only.
+
+```python
+show_tree('rich_3535')                          # source files; tests=True for the test files
+show_tests('rich_3535', 'rich.cells')           # test files importing a module + their skeletons (test examples)
+show_skeleton('rich_3535', 'rich/cells.py')     # imports, classes, signatures, line ranges; bodies = ...
+show_code('rich_3535', 'rich/cells.py', 1, 40)  # numbered lines
+answer = ask(prompt, temperature=0)             # one call to the loaded 31B
+check_test('rich_3535', answer)                 # original code, then the reference fix: VALID / DOES NOT REPRODUCE /
+                                                #   WRONG TARGET / BROKEN TEST / ENV (dependency missing here)
+```
+A prompt that works here becomes a stage's instruction file in a bundle, checked with `run_one(..., live=True)`.
+
 ## Key dates (11:59 PM UTC)
 
 - Nov 25, 2026: entry and team merger deadline

@@ -26,7 +26,7 @@ from common.constants import (
 from common.repo_utils import read_id_file
 
 CELL_ORDER = ["install", "settings", "task_sets", "setup", "vllm", "harness", "run", "leak_audit", "summary",
-              "playground"]
+              "playground", "scratchpad"]
 SHARED_CELLS = [c for c in CELL_ORDER if c != "settings"]
 SETTINGS_NAMES = {"SUBMISSION_DATASET", "BUNDLES", "REPEATS", "TASK_SET", "OOD_SUBSET", "OOD_STATEMENT", "MAX_TASKS", "DRY_RUN"}
 TASK_SETS_DIR = REPO_ROOT / "experiments" / "task_sets"
@@ -156,15 +156,18 @@ def test_every_run_writes_a_complete_run_folder(path):
     assert "for run in RUNS" in cells["leak_audit"]
 
 
+@pytest.mark.parametrize("cell", ["playground", "scratchpad"])
 @pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)
-def test_playground_only_defines_helpers(path):
-    """A batch run ("Save & Run All") reaches the playground cell after vLLM stopped: it must not run anything."""
-    tree = ast.parse(code_cells(path)["playground"])
+def test_interactive_cells_only_define_helpers(path, cell):
+    """A batch run ("Save & Run All") reaches these cells after vLLM stopped: they must not run anything."""
+    tree = ast.parse(code_cells(path)[cell])
     top = {type(n).__name__ for n in tree.body}
     assert top <= {"Import", "ImportFrom", "Assign", "FunctionDef", "Expr"}
     assert not [n for n in tree.body if isinstance(n, ast.Expr) and not isinstance(n.value, ast.Constant)]
     names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
-    assert {"run_one", "show_trace", "compare_one", "show_patch"} <= names
+    expected = {"playground": {"run_one", "show_trace", "compare_one", "show_patch"},
+                "scratchpad": {"show_tree", "show_skeleton", "show_tests", "show_code", "ask", "check_test"}}[cell]
+    assert expected <= names
 
 
 @pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)

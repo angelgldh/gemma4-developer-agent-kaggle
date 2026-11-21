@@ -261,6 +261,15 @@ considered and dropped (cost; the user prefers Kaggle quota).
   from the session's base bundle (changed/added/deleted text files, base checked by sha256, official
   validate_directory). Claude cannot see a live Kaggle session, so `show_trace` output is pasted into the chat.
 - Flow: playground (2-3 tasks, anecdotal) -> probe session (probe8, A/B batch) -> full dev24 (timing gate) -> submit.
+- Scratchpad (stage-by-stage, no agent): `show_tree` / `show_tests` / `show_skeleton` / `show_code` render what a
+  stage would see, `ask` calls the loaded model directly (no ADK system prompt or tools, so a prompt still needs one
+  `run_one` check inside a bundle), `check_test` runs a generated test on the original code and with the reference
+  fix (VALID = fails before, passes after). It unpacks the snapshot into `scratch/<id>` and puts the workspace first on
+  PYTHONPATH (as repro_gate does): the same environment as the agent's Kaggle subprocess sandbox, so a missing
+  third-party package shows as ENV, not as a verdict. Public tasks only (asserted in code).
+- Found while building it: all 129 reference patches in tasks.jsonl lack the final newline (`git apply` calls them
+  corrupt; fixed by adding it). fastapi's source tree is 763 files (~22k chars, incl. docs_src), so the tree a
+  localization stage sees needs pruning; requests/httpx/rich trees are 0.4-2k chars.
 
 ## Using it in the iteration cycle
 
