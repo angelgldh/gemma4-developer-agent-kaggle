@@ -240,6 +240,22 @@ check_test('rich_3535', answer)                 # original code, then the refere
 ```
 A prompt that works here becomes a stage's instruction file in a bundle, checked with `run_one(..., live=True)`.
 
+**Stages (score each of the four stages on its own).** Same notebook, cell **Stages**. Starting prompts follow the
+K Prize 1st place; the scorers read the reference fix and hidden tests (scoring only, never in a prompt or bundle).
+
+```python
+t = 'rich_3535'
+a = ask(stage_prompt('tests', t)); check_test(t, a)                          # 1 gating: VALID?
+a = ask(stage_prompt('files', t)); check_locations(t, a)                     # 2 locating: files found / missed
+a = ask(stage_prompt('elements', t, files=parse_files(a))); check_locations(t, a)   #   classes / functions
+a = ask(stage_prompt('repair', t, code=code_for(t, a))); check_fix(t, a)     # 3 patching, with stage 2's picks
+a = ask(stage_prompt('repair', t, code=oracle_code(t))); check_fix(t, a)     #   or with the right place
+check_select(t, [fix1, fix2], [test1, test2])                                # 4 verifying: right pick?
+gradable_here(['rich_3535', 'fastapi_14448'])                                # which tasks this notebook can grade
+```
+`check_fix` says UNGRADABLE (and saves the patch for a Docker re-grade) when the reference fix itself fails the hidden
+tests in the notebook (missing test dependencies), so a correct fix is never reported as FAILS.
+
 ## Key dates (11:59 PM UTC)
 
 - Nov 25, 2026: entry and team merger deadline

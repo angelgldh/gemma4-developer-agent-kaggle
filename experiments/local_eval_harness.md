@@ -270,6 +270,15 @@ considered and dropped (cost; the user prefers Kaggle quota).
   fix (VALID = fails before, passes after). It unpacks the snapshot into `scratch/<id>` and puts the workspace first on
   PYTHONPATH (as repro_gate does): the same environment as the agent's Kaggle subprocess sandbox, so a missing
   third-party package shows as ENV, not as a verdict. Public tasks only (asserted in code).
+- Stages cell (playground): `stage_prompt('tests'|'files'|'elements'|'repair', task)` (K Prize style prompts; test
+  examples ranked leak-free from the issue text: names defined in source files -> tests importing those modules ->
+  test files mentioning the names -> test file names; found for 18/24 dev24 tasks), `check_locations` (files and
+  innermost classes/functions vs the reference fix), `code_for` / `oracle_code` (numbered code; spans > 80 lines shown
+  as signatures + changed windows; oracle median 1.5k chars), `check_fix` (SEARCH/REPLACE applied, hidden test files
+  run), `check_select` (generated-test passes vs truth). Grading is calibrated per task: if the reference fix fails
+  the hidden tests in the notebook, the verdict is UNGRADABLE, never FAILS. Locally (harness venv) only 9/24 dev24
+  tasks are gradable (fastapi/requests lack test deps or pytest plugins such as httpbin); `gradable_here` gives the
+  Kaggle number in a session.
 - Found while building it: all 129 reference patches in tasks.jsonl lack the final newline (`git apply` calls them
   corrupt; fixed by adding it). fastapi's source tree is 763 files (~22k chars, incl. docs_src), so the tree a
   localization stage sees needs pruning; requests/httpx/rich trees are 0.4-2k chars.

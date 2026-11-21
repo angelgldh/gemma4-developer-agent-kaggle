@@ -28,7 +28,8 @@ from common.constants import (
 from common.repo_utils import read_id_file
 
 CELL_ORDER = ["install", "settings", "task_sets", "setup", "vllm", "harness", "run", "leak_audit", "summary"]
-PLAYGROUND_ORDER = ["install", "settings", "task_sets", "setup", "vllm", "harness", "playground", "scratchpad"]
+PLAYGROUND_ORDER = ["install", "settings", "task_sets", "setup", "vllm", "harness", "playground", "scratchpad",
+                    "stages"]
 SETTINGS_NAMES = {"SUBMISSION_DATASET", "BUNDLES", "REPEATS", "TASK_SET", "OOD_SUBSET", "OOD_STATEMENT", "MAX_TASKS", "DRY_RUN"}
 TASK_SETS_DIR = REPO_ROOT / "experiments" / "task_sets"
 OOD45_CALIBRATED_IDS = REPO_ROOT / "data" / "local_eval" / "logs" / "ood45_calibrated.txt"
@@ -168,7 +169,7 @@ def test_every_run_writes_a_complete_run_folder(path):
     assert "for run in RUNS" in cells["leak_audit"]
 
 
-@pytest.mark.parametrize("cell", ["playground", "scratchpad"])
+@pytest.mark.parametrize("cell", ["playground", "scratchpad", "stages"])
 def test_interactive_cells_only_define_helpers(cell):
     """A push of the playground runs as a batch (no model): these cells must only define helpers."""
     tree = ast.parse(code_cells(PLAYGROUND_NOTEBOOK)[cell])
@@ -177,7 +178,8 @@ def test_interactive_cells_only_define_helpers(cell):
     assert not [n for n in tree.body if isinstance(n, ast.Expr) and not isinstance(n.value, ast.Constant)]
     names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
     expected = {"playground": {"run_one", "show_trace", "compare_one", "show_patch"},
-                "scratchpad": {"show_tree", "show_skeleton", "show_tests", "show_code", "ask", "check_test"}}[cell]
+                "scratchpad": {"show_tree", "show_skeleton", "show_tests", "show_code", "ask", "check_test"},
+                "stages": {"stage_prompt", "check_locations", "code_for", "oracle_code", "check_fix", "check_select"}}[cell]
     assert expected <= names
 
 
@@ -209,4 +211,4 @@ def test_playground_metadata_is_private_cpu_and_never_the_submit_dataset():
 
 @pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.stem)
 def test_batch_notebooks_have_no_interactive_cells(path):
-    assert not {"playground", "scratchpad"} & set(code_cells(path))
+    assert not {"playground", "scratchpad", "stages"} & set(code_cells(path))
