@@ -329,3 +329,9 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   shows the bug and changes with the real fix: fastapi_14479, rich_3052, rich_3894), 8 NO_SIGNAL (examples run but do
   not react: fastapi apps defined but never exercised, fragments), 3 NO_EXAMPLE (extractor rejects them). So on the
   public tasks the step can only matter on ~3 tasks; the user-style OOD-45 statements are where it could matter more.
+- OOD-45, REPORT ONLY (frozen issue_probe, local Python, no model, reference fix; nothing tuned on it): VALID 4,
+  CHANGES_ONLY 2, NO_SIGNAL 15, NO_EXAMPLE 6, ENV 18 (examples blocked by packages missing in the local Python). The
+  ENV group decides the real rate; it needs each task's dependencies (Docker / scorer sandbox).
+- E4B smoke 1 (`v7_e4b_smoke`, rich_3052 + fastapi_14479): object args accepted, but E4B passed only the issue title
+  once and could not emit the call at all on the long fastapi statement (3 nudges, 0 tool calls). Fix (planned
+  fallback, commit a84d78a): the first call passes the issue's Python code + optional expected output.
