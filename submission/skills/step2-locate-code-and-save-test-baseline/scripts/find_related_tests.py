@@ -4,7 +4,7 @@ A test file scores when it imports the module (strongest), when its name matches
 classes or functions the source file defines. Tests that score 0 do not exercise your change: passing them is not
 verification.
 
-Usage (from the agent): run_skill_script(skill_name="step4-verify-change-with-targeted-tests-in-tmp",
+Usage (from the agent): run_skill_script(skill_name="step2-locate-code-and-save-test-baseline",
                                          file_path="scripts/find_related_tests.py", args=["path/to/edited.py"])
 Paths are relative to the repo root. The repo is found from --repo, else $PWD, else /workspace.
 """
@@ -81,17 +81,9 @@ def score(text: str, dotted: str, stem: str, fname: str, names: list[str]) -> tu
     return pts, why
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("file", help="the source file you edited (relative to the repo root)")
-    ap.add_argument("--repo")
-    args = ap.parse_args()
-    repo = find_repo(args.repo)
-    rel = args.file.removeprefix("./") if not Path(args.file).is_absolute() else str(Path(args.file).relative_to(repo))
+def rank(repo: Path, rel: str) -> list[tuple[int, str, list[str]]]:
+    """(score, test file, reasons) for every test file that exercises `rel`, best first."""
     src = repo / rel
-    if not src.is_file():
-        print(f"not found: {rel} (repo: {repo})")
-        return 1
     dotted, stem, names = module_name(rel), src.stem, defined_names(src)
     ranked = []
     for t in test_files(repo):
@@ -105,15 +97,34 @@ def main() -> int:
         if pts:
             ranked.append((pts, t, why))
     ranked.sort(key=lambda x: (-x[0], x[1]))
-    print(f"Tests that exercise {rel} (module {dotted or '?'}), best first:")
+    return ranked
+
+
+def best_files(ranked: list[tuple[int, str, list[str]]]) -> list[str]:
+    """The files worth running: within RUN_WITHIN points of the best, at most RUN_MAX."""
+    return [t for pts, t, _ in ranked[:RUN_MAX] if pts >= ranked[0][0] - RUN_WITHIN] if ranked else []
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("file", help="the source file you edited (relative to the repo root)")
+    ap.add_argument("--repo")
+    args = ap.parse_args()
+    repo = find_repo(args.repo)
+    rel = args.file.removeprefix("./") if not Path(args.file).is_absolute() else str(Path(args.file).relative_to(repo))
+    if not (repo / rel).is_file():
+        print(f"not found: {rel} (repo: {repo})")
+        return 1
+    ranked = rank(repo, rel)
+    print(f"Tests that exercise {rel} (module {module_name(rel) or '?'}), best first:")
     if not ranked:
         print("  none found. No existing test imports this module: verify with a /tmp/check.py script instead.")
         return 0
     for pts, t, why in ranked[:TOP]:
         print(f"  {pts:>2}  {t}  ({'; '.join(why)})")
-    best = " ".join(t for pts, t, _ in ranked[:RUN_MAX] if pts >= ranked[0][0] - RUN_WITHIN)
     print("\nRun the best ones (then read the FAILED lines):")
-    print(f'  python -m pytest {best} -x -q > /tmp/out.txt 2>&1; echo "PYTEST_EXIT=$?"; tail -n 40 /tmp/out.txt')
+    print(f'  python -m pytest {" ".join(best_files(ranked))} -x -q > /tmp/out.txt 2>&1; echo "PYTEST_EXIT=$?"; '
+          'tail -n 40 /tmp/out.txt')
     return 0
 
 

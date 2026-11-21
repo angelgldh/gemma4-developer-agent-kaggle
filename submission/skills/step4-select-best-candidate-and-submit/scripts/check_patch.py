@@ -10,7 +10,7 @@ Everything in the repo's working tree goes into the patch, including untracked f
   LARGE          a very large diff (usually reformatting or a stray file)
 It only reads: nothing is written into the repo.
 
-Usage (from the agent): run_skill_script(skill_name="step5-review-patch-and-submit", file_path="scripts/check_patch.py")
+Usage (from the agent): run_skill_script(skill_name="step4-select-best-candidate-and-submit", file_path="scripts/check_patch.py")
 The repo is found from --repo, else $PWD, else /workspace.
 """
 

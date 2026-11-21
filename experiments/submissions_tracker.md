@@ -24,6 +24,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | v3 | 2026-11-14 | a5b2b82 | 31B | = variant v3b: tool call every turn, narrow reads, small edits, syntax check before tests | dev24 E4B: 5/24 (same as v2, better behaviour); 31B dev24: 11/24 (local re-grade) | 0.13 | scored (ref 58346249) |
 | v4 | 2026-11-16 | 17e223c | 31B | = variant v4a: 60-call cap, five-step routine prompt, 4 step skills + 3 helper scripts, graph tools | 31B dev24 run in progress (debug_run v6); E4B smoke: rich_3905 resolved 2/2 | **timed out** (no score) | error: over 12 h (ref 58437153) |
 | v5 | 2026-11-20 | 3fe8678 | 31B | = variant v4c: v4b fitted to time (thinking 2048, 40 calls, 6 min, no graph tools) | 31B dev24 time check NOT run before submitting (user's call) | pending | submitted (ref 58619959) |
+| v6 | 2026-11-21 | (this commit) | 31B | = variant v6: SequentialAgent analyst (repro + locate + P2P baseline) -> 2 parallel fixers (SEARCH/REPLACE) -> selector (candidates.py pick, always submits); 6 min / 40 calls | never run on 31B; E4B spike only (rich_3905 unresolved, 610 s of 720) | pending | submitting (user's call: v6 as is, despite high timeout risk) |
 
 ---
 
@@ -298,3 +299,12 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   14 -> 50 s/call with swap near full, so the late tasks are also machine-slowed. v4c/v5-skip/v6 not run on E4B.
   Conclusion: E4B is not a usable proxy for tests-first; v5/v6 need a 31B run to be judged.
 
+## v6 submitted untested (2026-11-21)
+
+- User's call for the Nov 21 UTC slot: variant v6 as is, promoted to `submission/` (tag `v6`). Never run on 31B.
+- Risk stated before submitting: the v4c submission (v5) was still PENDING after 12 h 40 min, past the 12 h limit;
+  v6 makes more model calls per task than v4c (analyst + 2 fixers + selector) and the 6-min cap allows ~13 h if most
+  tasks run to the cap, so a timeout (no score) is likely. A timeout still measures that the pipeline needs a
+  smaller per-task budget; a score is the first real number for the K Prize style pipeline.
+- `submission/` now holds v6; if it times out, restore the best scored bundle (`git checkout v3 -- submission/`, or
+  v5 if it scores) before the next submission, and re-upload the dataset.

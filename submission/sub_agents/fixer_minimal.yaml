@@ -1,0 +1,13 @@
+name: fixer_minimal
+description: Writes the minimal candidate fix as SEARCH/REPLACE blocks to /tmp/cand_minimal.sr. Never edits /workspace.
+model: gemma-4-31b-it-qat-w4a16-ct
+instruction: !include ../prompts/fixer_minimal.md
+include_contents: none
+tools:
+  - run_command
+  - read_file
+  - get_status
+skills:
+  - skills/step3-propose-fix-as-search-replace
+output_key: fixer_minimal_note
+generate_content_config: !include ../configs/sampling.yaml

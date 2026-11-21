@@ -2,7 +2,7 @@
 
 One call instead of paging through the file: read only the lines you need afterwards.
 
-Usage (from the agent): run_skill_script(skill_name="step2-locate-code-with-grep-and-outline",
+Usage (from the agent): run_skill_script(skill_name="step2-locate-code-and-save-test-baseline",
                                          file_path="scripts/outline_file.py", args=["path/to/file.py"])
 Paths are relative to the repo root. The repo is found from --repo, else $PWD, else /workspace.
 """
