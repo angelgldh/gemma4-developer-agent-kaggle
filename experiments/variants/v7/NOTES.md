@@ -21,3 +21,6 @@
   passed only the title once and could not emit the call at all on a long PR-template statement). The first call now
   passes the issue's Python code (`code`, copied) and optionally `expected` (the output the task says it should give);
   no code -> one short model-written script. The script keeps `issue` for offline scoring (check_probe).
+- Result (probe session 2026-11-22, 31B, issue_examples14): v7 10/14 vs v7a 9/14; step fired 8/14 (5 malformed
+  calls: long code in nested args loses file_path/skill_name). Pass bar not met -> rework (v7b: example written to
+  /tmp via run_command, probe called with a short file argument).

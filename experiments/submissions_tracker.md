@@ -339,3 +339,14 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   the AssertionError with 5 repo frames (to analyze_param), rich_3052 the TypeError on `case_sensitive` and located
   Prompt.ask; after E4B's edit the re-run showed the change (rich: the error moved from ask() to __init__(): the
   fix was incomplete). 0/2 solved (E4B). Fix: examples run with no stdin (Prompt.ask would wait for input).
+- **Probe session v7a vs v7** (Kaggle debug_run v9, 31B, issue_examples14, one run each, 2026-11-22; local Docker
+  re-grade): **v7 10/14, v7a 9/14** (only diff fastapi_14297, an offline NO_SIGNAL task: likely not the step).
+  Mean 215 s vs 238 s per task, timeouts 2 vs 4, calls 18.2 vs 22.6. Use check: issue_probe ran in 8/14 (first call
+  7/14), showed the bug in 3, re-run after the edit in 8 (changed 8, now_expected 0). Judge (v7a -> v7):
+  fix_incomplete 2 -> 0, flow_malformed_call 0 -> 2 (fastapi_5077, rich_3052), resolved 9 -> 10.
+- **Verdict vs the pre-registered bar (>= +2 solves, step fires on >= 12/14): NOT MET.** +1 on 14 tasks is noise.
+- Why the step fired on only 8: 5 calls were malformed: 31B put the long copied code first in a nested `args`
+  object and the parser lost `file_path` / `skill_name` (4 tasks with no file_path; rich_3052 failed 10 times with
+  "Argument 'skill_name' is required"). The hazard the gold write-ups describe, now seen in our own traces.
+- Rework candidate v7b: write the example with `run_command` (flat string heredoc to /tmp/issue_example.py), then
+  call the probe with a short `args={"file": "/tmp/issue_example.py"}`.
