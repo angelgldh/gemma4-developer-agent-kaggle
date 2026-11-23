@@ -435,3 +435,17 @@ def test_issue_probe_examples_get_no_keyboard_input(path, repo, tmp_path) -> Non
     t0 = time.time()
     r = probe(path, repo, tmp_path, "--code", "name = input('your name: ')\nprint(name)", "--timeout", "10")
     assert time.time() - t0 < 8 and "TIMEOUT" not in r.stdout and "EOFError" in r.stdout
+
+
+FILE_ARG = [p for p in script("issue_probe.py") if p.parents[3].name not in ("v7",)]      # v7b onwards
+
+
+@pytest.mark.parametrize("path", FILE_ARG, ids=ids(FILE_ARG))
+def test_issue_probe_reads_the_example_from_a_file(path, repo, tmp_path) -> None:
+    """v7b: the model writes the example with run_command (a flat string) and passes only its short path."""
+    example = tmp_path / "issue_example.py"
+    example.write_text("from pkg.padding import pad\nprint(pad('x').v)\n")
+    r = probe(path, repo, tmp_path, "--file", str(example), "--expected", "X")
+    assert marker(r.stdout)["bug_shown"] == 1 and "DIFFERS from the expected output" in r.stdout
+    missing = probe(path, repo, tmp_path, "--file", str(tmp_path / "nope.py"))
+    assert "not found" in missing.stdout and missing.returncode == 0
