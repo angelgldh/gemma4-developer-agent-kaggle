@@ -282,3 +282,68 @@ def test_behaviour_reports_issue_probe_metrics(tmp_path: Path) -> None:
     assert b["tasks that ran issue_probe"] == 2 and b["tasks with issue_probe as first call"] == 1
     assert b["tasks with a runnable issue example"] == 1 and b["tasks where an example showed the bug"] == 1
     assert b["tasks that re-ran the examples after an edit"] == 1 and b["tasks where an example now matches"] == 1
+
+
+# ---- tool-call behaviour (the v8 ladder's measures) -----------------------------------------------------------------
+def err(msg: str, kind: str = "") -> dict:
+    return {"status": "error", "error_type": kind, "error_message": msg}
+
+
+MISSING = "Invoking `edit_file()` failed as the following mandatory input parameters are not present: old_string"
+HEREDOC_EDIT = ("python - <<'EOF'\nfrom pathlib import Path\np = Path('pkg/a.py'); s = p.read_text()\n"
+                "assert s.count('x') == 1\np.write_text(s.replace('x', 'y'))\nEOF")
+TOOL_STEPS = [
+    step(5, "run_command", {"command": "git grep -n foo"}),
+    step(8, "read_file", {"filepath": "pkg/a.py", "start_line": 1, "end_line": 40}),
+    step(10, "read_file", {"filepath": "pkg/a.py", "start_line": 1, "end_line": 40}),                     # re-read
+    step(12, "write_file", {"filepath": "/tmp/r.py", "content": "print(1)"},
+         obs=err("Path traversal detected: '/tmp/r.py' escapes workspace root.", "FileWriteError")),      # harness
+    step(14, "run_command", {"command": "python /tmp/r.py"}),
+    step(15, "run_command", {"command": "python /tmp/r.py"}),                                              # re-run, no edit
+    step(20, "edit_file", {"filepath": "pkg/a.py", "new_string": "y\n`,old_string:"}, obs=err(MISSING)),  # format slip
+    step(21, "edit_file", {"filepath": "pkg/a.py", "new_string": "y\n`,old_string:"}, obs=err(MISSING)),  # same again
+    step(25, "edit_file", {"filepath": "pkg/a.py", "old_string": "zz", "new_string": "y"},
+         obs=err("Failed to replace: old_string not found.", "FileEditError")),                           # content
+    step(30, "run_command", {"command": HEREDOC_EDIT}),                                                    # heredoc edit
+    step(40, "run_command", {"command": "python /tmp/r.py"}),                                              # re-run after edit
+    step(45, "submit_patch", {}, obs={"status": "ok", "patch_size": 10, "files_changed": 1}),
+    step(46, "submit_patch", {}, obs={"status": "ok", "patch_size": 10, "files_changed": 1}),             # repeat submit
+    step(52, "submit_patch", {}, obs={"status": "ok", "patch_size": 10, "files_changed": 1}),
+    step(53, msg="Done", event="final"),
+]
+
+
+def test_tool_behaviour_measures(tmp_path: Path) -> None:
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", TOOL_STEPS))
+    assert t.error_categories == {"harness": 1, "format": 2, "content": 1}
+    assert t.malformed_calls == {"edit_file": 2}
+    assert t.repeat_after_error == 1                      # the second identical malformed edit
+    assert t.reruns_without_edit == 1 and t.rereads == 1
+    assert t.edits == {"edit_file_ok": 0, "edit_file_failed": 3, "heredoc": 1}
+    assert t.first_successful_edit_call == 10 and t.first_successful_edit_seconds == 30
+    assert t.submits == 3 and t.seconds_after_first_submit == 8
+    assert t.wasted_calls == 8                             # 4 failed calls + 1 re-read + 1 re-run + 2 repeat submits
+    assert t.tool_counts["write_file"] == 1
+
+
+def test_behaviour_rows_and_ladder_report(tmp_path: Path) -> None:
+    a = _run(tmp_path / "v8", [{"instance_id": "t1", "resolved": "True", "tool_calls": "14", "duration_seconds": "53"}])
+    write_trace(a / "results" / "traces" / "trace_t1.json", TOOL_STEPS)
+    b = _run(tmp_path / "v8r1", [{"instance_id": "t1", "resolved": "False", "tool_calls": "6", "duration_seconds": "31"}])
+    write_trace(b / "results" / "traces" / "trace_t1.json", STEPS)
+    beh = RunAnalysis(a).behaviour(["t1"])
+    assert beh["malformed calls per task"] == 2.0 and beh["wasted call share"] == 0.57
+    assert beh["repeat submits per task"] == 2.0 and beh["tasks first edit after call 12"] == 0
+    report = RunAnalysis.ladder([a, b])
+    assert "| measure | v8 | v8r1 |" in report and "| resolved | 1/1 | 0/1 |" in report
+    assert "| malformed calls per task | 2.0 | 0.0 |" in report
+
+
+def test_regraded_folder_finds_the_runs_traces(tmp_path: Path) -> None:
+    run = _run(tmp_path / "v8", [{"instance_id": "t1", "resolved": "False", "tool_calls": "14", "duration_seconds": "53"}])
+    write_trace(run / "results" / "traces" / "trace_t1.json", TOOL_STEPS)
+    _run(run / "regraded", [{"instance_id": "t1", "resolved": "True", "tool_calls": "14", "duration_seconds": "53"}])
+    _run(run / "regraded_at_8", [{"instance_id": "t1", "resolved": "False", "tool_calls": "14", "duration_seconds": "53"}])
+    report = RunAnalysis.ladder([run / "regraded"])
+    assert "| resolved | 1/1 |" in report and "| solved by minute 8 | 0/1 |" in report
+    assert "| malformed calls per task | 2.0 |" in report                      # behaviour from the run's traces

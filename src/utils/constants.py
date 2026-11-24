@@ -5,7 +5,7 @@ Validation rules mirror data/HARNESS_README.md §2 (the harness's own submission
 
 from __future__ import annotations
 
-from common.constants import EXPERIMENTS_DATASET_SLUG, SUBMISSION_DATASET_SLUG
+from common.constants import EXPERIMENTS_DATASET_SLUG, REGRADED_AT_PREFIX, REPO_ROOT, SUBMISSION_DATASET_SLUG
 
 # ---- bundle validation (package.py) ------------------------------------------------------------------------------
 ROOT_CONFIG_NAMES = ("agent.yaml", "agent.yml", "root_agent.yaml", "root_agent.yml")
@@ -70,6 +70,18 @@ OBSERVATION_CHARS = 400                                  # per field of a tool o
 PYTEST_EXIT_PATTERN = r"PYTEST_EXIT=(\d+)"
 TMP_CHECK_PATTERN = r"python3?\s+/tmp/\S+\.py"        # running a scratch check script (not writing it)
 TIMEOUT_ERROR_PATTERN = r"timeout|timed out"
+# ---- tool-call behaviour (v8 ladder): error categories of failed tool calls (run_command exit codes are results) ---
+TOOL_ERROR_CATEGORIES = (               # first match wins
+    ("format", r"mandatory input param|Argument '[^']*' is required"),
+    ("budget", r"BudgetExceeded|budget exhausted"),
+    ("harness", r"escapes workspace|protected"),
+    ("content", r"old_string not found|occurs \d+ times|not found in sandbox|No such file|cannot be greater than"),
+)
+HEREDOC_EDIT_PATTERN = r"<<.*write_text\("        # run_command + quoted heredoc Python replace (v8r2)
+RERUN_PATTERN = r"\bpython3?\b|pytest"        # check scripts / tests whose identical re-run needs an edit in between
+REGRADED_DIR_NAME = "regraded"
+REGRADED_AT_GLOB = f"{REGRADED_AT_PREFIX}*"     # grade_patches.py --at-minutes T writes regraded_at_<T>/
+LATE_FIRST_EDIT_CALL = 12                       # Budget-Fit's "edit by call 12"; our data: later -> ~20% solved
 DEFAULT_CALL_CAP = 28                                    # used when a run has no run_info.json eval_section
 OBSERVATION_KEYS = ("status", "exit_code", "error", "stdout", "stderr", "content", "patch_size", "files_changed")
 
@@ -86,3 +98,12 @@ DEFAULT_DATASET_KIND = "submission"
 DATASET_SUBTITLE = "Private agent configs for the Gemma 4 Developer Agent competition"
 DATASET_LICENSE = "Apache 2.0"
 DATASET_FOLDER = "submission"
+
+# ---- v8 ladder notebook (build_ladder.py) ------------------------------------------------------------------------
+LADDER_NOTEBOOK_DIR = REPO_ROOT / "kaggle_notebooks" / "ladder"
+LADDER_NOTEBOOK_FILE = "ladder.ipynb"
+LADDER_KERNEL_ID = "angelgldh/gemma4-agent-ladder"
+LADDER_CELL_ORDER = ("install", "settings", "bundles", "setup", "vllm", "harness", "watcher", "run", "leak_audit", "summary")
+LADDER_DATASET_SOURCES = frozenset({"metric/gemma-4-developer-agent-wheelhouse"})   # no experiments dataset
+LADDER_SNAPSHOT_EVERY_SECONDS = 30
+LADDER_SKIP_FILE = "NOTES.md"                    # experiment notes stay in the repo, not in the bundle

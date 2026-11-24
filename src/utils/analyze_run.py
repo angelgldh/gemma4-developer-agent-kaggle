@@ -17,6 +17,7 @@ Usage (.venv):
     python src/utils/analyze_run.py --compare data/local_eval/runs/exp_A data/local_eval/runs/exp_B
     python src/utils/analyze_run.py --compare runs/v2_dev12,runs/v2_dev24new runs/v3a_dev24   # merge runs per side
     python src/utils/analyze_run.py --compare s/v4c_r1,s/v4c_r2 s/v5_r1,s/v5_r2    # repeats: per-task k/N table
+    python src/utils/analyze_run.py --ladder s/runs/v8/regraded s/runs/v8r1/regraded  # v8 ladder: one column per rung
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import csv
 import json
 import re
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -44,6 +46,29 @@ def leak_hits(calls: list[dict]) -> list[str]:
         if any(re.search(pat, text) for pat in C.LEAK_PATTERNS):
             hits.append(f"#{i} {c['name']}: {short(text, 160)}")
     return hits
+
+
+def call_result(call: dict) -> dict:
+    """The JSON tool result of a call, from the stored observation {'content': '<json>'} ({} if not JSON)."""
+    try:
+        obs = json.loads(call.get("obs") or "{}")
+        content = obs.get("content") if isinstance(obs, dict) else obs
+        data = json.loads(content) if isinstance(content, str) else content
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def error_category(tool: str, result: dict) -> str | None:
+    """Category of a failed tool call; run_command non-zero exits are command results, not tool errors."""
+    failed = result.get("status") == "error" or bool(result.get("error"))
+    if not failed:
+        return None
+    text = f"{result.get('error_type', '')} {result.get('error_message') or result.get('error') or ''}"
+    for name, pattern in C.TOOL_ERROR_CATEGORIES:
+        if re.search(pattern, text):
+            return name
+    return None if tool == "run_command" else "other"
 
 
 def short(text: object, n: int = C.EXCERPT_CHARS) -> str:
@@ -75,6 +100,7 @@ class TraceSummary:
     final_message: str = ""
     tokens: int | None = None
     text_turns: int = 0             # model replies without a tool call (excluding the final answer)
+    end_seconds: float | None = None  # elapsed time of the last agent step (tool call or text)
 
     @classmethod
     def from_file(cls, path: Path) -> TraceSummary:
@@ -105,7 +131,9 @@ class TraceSummary:
                 )
         final = next((s.get("message") for s in reversed(steps) if (s.get("extra") or {}).get("event_type") == "final"), "")
         text_turns = sum(not acted for acted in replies.values())
-        return cls(calls, timeline, final, (t.get("final_metrics") or {}).get("total_tokens"), text_turns)
+        times = [(s.get("extra") or {}).get("elapsed_s") for s in steps if s.get("source") == "agent"]
+        end = max((x for x in times if x is not None), default=None)
+        return cls(calls, timeline, final, (t.get("final_metrics") or {}).get("total_tokens"), text_turns, end)
 
     @property
     def n_calls(self) -> int:
@@ -169,6 +197,134 @@ class TraceSummary:
     @property
     def skill_script_calls(self) -> int:
         return sum(c["name"] == C.SKILL_SCRIPT_TOOL for c in self.calls)
+
+    # ---- tool-call behaviour (v8 ladder) ---------------------------------------------------------------------
+    @cached_property
+    def results(self) -> list[dict]:
+        """The parsed tool result of each call ({} when it is not JSON)."""
+        return [call_result(c) for c in self.calls]
+
+    @cached_property
+    def error_kinds(self) -> list[str | None]:
+        """Per call: the category of a failed tool call (format / budget / harness / content / other), else None."""
+        return [error_category(c["name"], r) for c, r in zip(self.calls, self.results, strict=True)]
+
+    @property
+    def error_categories(self) -> dict[str, int]:
+        return dict(Counter(k for k in self.error_kinds if k))
+
+    @property
+    def malformed_calls(self) -> dict[str, int]:
+        return dict(Counter(c["name"] for c, k in zip(self.calls, self.error_kinds, strict=True) if k == "format"))
+
+    @cached_property
+    def _keys(self) -> list[str]:
+        return [c["name"] + json.dumps(c["args"], sort_keys=True) for c in self.calls]
+
+    @cached_property
+    def successful_edits(self) -> list[int]:
+        """Indices of calls that changed source: edit_file / write_file that succeeded, heredoc or shell edits."""
+        out = []
+        for i, (c, r, k) in enumerate(zip(self.calls, self.results, self.error_kinds, strict=True)):
+            if k:
+                continue
+            cmd = str(c["args"].get("command", "")) if c["name"] == "run_command" else ""
+            if c["name"] in C.EDIT_TOOLS or re.search(C.HEREDOC_EDIT_PATTERN, cmd, re.S) or re.search(C.SHELL_EDIT_PATTERN, cmd):
+                if c["name"] != "run_command" or r.get("exit_code", 0) in (0, None):
+                    out.append(i)
+        return out
+
+    @property
+    def edits(self) -> dict[str, int]:
+        ok = [i for i in self.successful_edits if self.calls[i]["name"] == "edit_file"]
+        return {"edit_file_ok": len(ok),
+                "edit_file_failed": sum(c["name"] == "edit_file" for c in self.calls) - len(ok),
+                "heredoc": sum(c["name"] == "run_command" and bool(re.search(C.HEREDOC_EDIT_PATTERN, str(c["args"].get("command", "")), re.S))
+                               for c in self.calls)}
+
+    @property
+    def first_successful_edit_call(self) -> int | None:
+        return self.successful_edits[0] + 1 if self.successful_edits else None
+
+    @property
+    def first_successful_edit_seconds(self) -> float | None:
+        return self.calls[self.successful_edits[0]]["t"] if self.successful_edits else None
+
+    @cached_property
+    def _repeat_after_error(self) -> set[int]:
+        failed = set()
+        out = set()
+        for i, (key, k) in enumerate(zip(self._keys, self.error_kinds, strict=True)):
+            if key in failed:
+                out.add(i)
+            if k:
+                failed.add(key)
+        return out
+
+    @property
+    def repeat_after_error(self) -> int:
+        return len(self._repeat_after_error)
+
+    @cached_property
+    def _reruns(self) -> set[int]:
+        last: dict[str, int] = {}
+        out = set()
+        edits_so_far = 0
+        edit_set = set(self.successful_edits)
+        for i, c in enumerate(self.calls):
+            if i in edit_set:
+                edits_so_far += 1
+                continue
+            cmd = str(c["args"].get("command", "")) if c["name"] == "run_command" else ""
+            if cmd and re.search(C.RERUN_PATTERN, cmd):
+                if cmd in last and last[cmd] == edits_so_far:
+                    out.add(i)
+                last[cmd] = edits_so_far
+        return out
+
+    @property
+    def reruns_without_edit(self) -> int:
+        return len(self._reruns)
+
+    @cached_property
+    def _rereads(self) -> set[int]:
+        seen, out = set(), set()
+        for i, (c, key) in enumerate(zip(self.calls, self._keys, strict=True)):
+            if c["name"] == "read_file":
+                if key in seen:
+                    out.add(i)
+                seen.add(key)
+        return out
+
+    @property
+    def rereads(self) -> int:
+        return len(self._rereads)
+
+    @property
+    def submits(self) -> int:
+        return sum(c["name"] == "submit_patch" for c in self.calls)
+
+    @cached_property
+    def _repeat_submits(self) -> set[int]:
+        idx = [i for i, c in enumerate(self.calls) if c["name"] == "submit_patch"]
+        return set(idx[1:])
+
+    @property
+    def seconds_after_first_submit(self) -> float | None:
+        idx = next((i for i, c in enumerate(self.calls) if c["name"] == "submit_patch"), None)
+        if idx is None or self.end_seconds is None or self.calls[idx]["t"] is None:
+            return None
+        return self.end_seconds - self.calls[idx]["t"]
+
+    @property
+    def wasted_calls(self) -> int:
+        """Failed tool calls, re-reads, identical re-runs without an edit, and repeat submits (each call once)."""
+        failed = {i for i, k in enumerate(self.error_kinds) if k}
+        return len(failed | self._rereads | self._reruns | self._repeat_submits)
+
+    @property
+    def tool_counts(self) -> Counter:
+        return Counter(c["name"] for c in self.calls)
 
     @property
     def graph_calls(self) -> int:
@@ -294,6 +450,9 @@ class RunAnalysis:
         return list(csv.DictReader(open(self.summary_csv)))
 
     def trace_path(self, task_id: str) -> Path:
+        """Traces live in the run folder; a regraded/ (or regraded_at_<T>/) folder only holds grades."""
+        if self.run.name == C.REGRADED_DIR_NAME or self.run.name.startswith(C.REGRADED_AT_GLOB.rstrip("*")):
+            return RunLayout.of(self.run.parent).trace(task_id)
         return self.layout.trace(task_id)
 
     def call_cap(self) -> int:
@@ -345,6 +504,29 @@ class RunAnalysis:
                 "tasks where an example now matches": sum(bool(tr.probe_after and tr.probe_after["now_expected"])
                                                           for tr in traces),
             })
+            n = len(traces)
+            calls = sum(t.n_calls for t in traces)
+            cats = Counter()
+            for t in traces:
+                cats.update(t.error_categories)
+            ed = [t.edits for t in traces]
+            ef_total = sum(e["edit_file_ok"] + e["edit_file_failed"] for e in ed)
+            after = [t.seconds_after_first_submit for t in traces if t.seconds_after_first_submit is not None]
+            out.update({
+                "malformed calls per task": round(sum(sum(t.malformed_calls.values()) for t in traces) / n, 2),
+                "wasted call share": round(sum(t.wasted_calls for t in traces) / max(1, calls), 2),
+                "repeat after error per task": round(sum(t.repeat_after_error for t in traces) / n, 2),
+                "re-runs without an edit per task": round(sum(t.reruns_without_edit for t in traces) / n, 2),
+                "re-reads per task": round(sum(t.rereads for t in traces) / n, 2),
+                "repeat submits per task": round(sum(max(0, t.submits - 1) for t in traces) / n, 2),
+                "mean seconds after first submit": round(sum(after) / len(after), 1) if after else 0.0,
+                "heredoc edits per task": round(sum(e["heredoc"] for e in ed) / n, 2),
+                "edit_file failure rate": round(sum(e["edit_file_failed"] for e in ed) / ef_total, 2) if ef_total else 0.0,
+                "tasks without a successful edit": sum(t.first_successful_edit_call is None for t in traces),
+                "tasks first edit after call 12": sum((t.first_successful_edit_call or 0) > C.LATE_FIRST_EDIT_CALL for t in traces),
+                "write_file calls": sum(t.tool_counts["write_file"] for t in traces),
+                **{f"{k} errors per task": round(cats[k] / n, 2) for k in ("format", "harness", "content", "budget")},
+            })
             edits = [t.first_edit_seconds for t in traces if t.first_edit_seconds is not None]
             if edits:
                 out["mean seconds to first edit"] = round(sum(edits) / len(edits), 1)
@@ -366,7 +548,7 @@ class RunAnalysis:
         merged: dict[str, object] = {}
         for k in parts[0]:
             vals = [p[k] for p in parts if k in p]
-            if k.startswith("mean"):
+            if k.startswith("mean") or any(w in k for w in ("share", "per task", "rate")):
                 weights = [p["tasks"] for p in parts if k in p]
                 merged[k] = round(sum(v * w for v, w in zip(vals, weights, strict=True)) / max(1, sum(weights)), 1)
             else:
@@ -393,6 +575,33 @@ class RunAnalysis:
             behaviour_b=RunAnalysis._merged_behaviour(an_b, common),
             solves_a=sa, solves_b=sb,
         )
+
+    @staticmethod
+    def ladder(runs: list[Path]) -> str:
+        """One column per run (rung): solves, time, calls, every behaviour measure, and solved-by-minute T when
+        `grade_patches.py --at-minutes` has written regraded_at_<T>/ next to the run."""
+        cols, data = [], []
+        for run in runs:
+            run = Path(run)
+            a = RunAnalysis(run)
+            rows = a.rows()
+            ids = [r["instance_id"] for r in rows]
+            name = run.parent.name if run.name == C.REGRADED_DIR_NAME else run.name
+            cols.append(name)
+            d = {"resolved": f"{sum(_is_resolved(r) for r in rows)}/{len(rows)}",
+                 "mean seconds per task": round(_mean(rows, "duration_seconds"), 1),
+                 "mean tool calls": round(_mean(rows, "tool_calls"), 1)}
+            base = run.parent if run.name == C.REGRADED_DIR_NAME else a.layout.run
+            for at in sorted(base.glob(C.REGRADED_AT_GLOB), key=lambda p: float(p.name.split("_")[-1])):
+                at_rows = RunAnalysis(at).rows()
+                d[f"solved by minute {at.name.split('_')[-1]}"] = f"{sum(_is_resolved(r) for r in at_rows)}/{len(at_rows)}"
+            d.update(a.behaviour(ids))
+            data.append(d)
+        keys = [k for k in dict.fromkeys(k for d in data for k in d)
+                if any(str(d.get(k, 0)) not in ("0", "0.0") for d in data)]       # rows that are 0 everywhere say nothing
+        lines = ["| measure | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
+        lines += ["| " + k + " | " + " | ".join(str(d.get(k, "-")) for d in data) + " |" for k in keys]
+        return "\n".join(lines)
 
     def write_report(self) -> str:
         """Write analysis/summary.md and the per-task timelines; return the summary markdown."""
@@ -451,6 +660,9 @@ class RunAnalysis:
 
 
 def main() -> int:
+    if len(sys.argv) >= 3 and sys.argv[1] == "--ladder":         # one column per run: the v8 ladder report
+        print(RunAnalysis.ladder([Path(p) for p in sys.argv[2:]]))
+        return 0
     if len(sys.argv) == 4 and sys.argv[1] == "--compare":   # each side: one run folder or several, comma-separated
         side = lambda arg: [Path(p) for p in arg.split(",")]  # noqa: E731
         print(RunAnalysis.compare(side(sys.argv[2]), side(sys.argv[3])).render())
