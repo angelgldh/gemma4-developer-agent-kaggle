@@ -39,6 +39,10 @@ EXPERIMENTS_DATASET_SLUG = "gemma4-agent-experiments"     # variants for 31B deb
 OOD45_KAGGLE_DATASET = "rodrigospalma/ood45-bugfix-split"
 OOD45_KAGGLE_SKIP = ("urllib3_5279",)               # cannot run on the Kaggle notebook's Python 3.12 (dataset README)
 
+# ---- scorer harness settings (HARNESS_README section 7.2, scripts/inference.py) -----------------------------------
+COMPACTION_TOKEN_THRESHOLD = 14336   # ADK EventsCompactionConfig.token_threshold: at this prompt size, older events
+                                     # are summarised from their text only (tool calls and results are dropped)
+
 # ---- Kaggle notebooks ----------------------------------------------------------------------------------------
 KAGGLE_NOTEBOOKS_DIR = REPO_ROOT / "kaggle_notebooks"
 PRIVATE_BENCH_NOTEBOOK = KAGGLE_NOTEBOOKS_DIR / "debug_run" / "debug_run.ipynb"   # our variants, 31B

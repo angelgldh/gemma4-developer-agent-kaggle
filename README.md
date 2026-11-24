@@ -272,6 +272,7 @@ for b in v8 v8r1 v8r1wf v8r2; do r=data/runs/ladder_s1/runs/$b
   $PY src/local_eval/grade_patches.py $r --source public --at-minutes 4,6,8,10  # solved vs time cap
   python src/llm_judge/judge_traces.py $r; done
 python src/utils/analyze_run.py --ladder data/runs/ladder_s1/runs/{v8,v8r1,v8r2}/regraded   # one column per rung
+python src/utils/analyze_run.py --compaction data/runs/v4{a,b,c}_31b_dev24/regraded   # pooled: who compacts, when, solves and errors before/after
 ```
 
 ## Key dates (11:59 PM UTC)

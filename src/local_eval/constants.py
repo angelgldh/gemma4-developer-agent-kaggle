@@ -6,7 +6,7 @@ Per-task-source rules (which wheels a task gets, which tasks are excluded) live 
 
 from __future__ import annotations
 
-from common.constants import DATA_DIR, OOD45_DIR, OOD45_KAGGLE_DATASET
+from common.constants import COMPACTION_TOKEN_THRESHOLD, DATA_DIR, OOD45_DIR, OOD45_KAGGLE_DATASET
 from common.constants import OOD45_TASKS_FILE as OOD45_TASKS_FILE  # re-exported (local_eval reads C.<name>)
 from common.constants import REGRADED_SUBDIR as REGRADED_SUBDIR  # re-exported
 
@@ -60,7 +60,7 @@ DEFAULT_VERIFICATION_TIMEOUT_SECONDS = 300
 DEFAULT_MAX_TIME_MINUTES = 60.0
 DEFAULT_MAX_TOOL_CALLS = 100
 CONTEXT_CACHE = {"min_tokens": 2048, "ttl_seconds": 1800, "cache_intervals": 10}
-EVENTS_COMPACTION = {"compaction_interval": 15, "overlap_size": 2, "token_threshold": 14336,
+EVENTS_COMPACTION = {"compaction_interval": 15, "overlap_size": 2, "token_threshold": COMPACTION_TOKEN_THRESHOLD,
                      "event_retention_size": 5}
 
 # ---- calibration -------------------------------------------------------------------------------------------------

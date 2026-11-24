@@ -399,3 +399,22 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 - 46 task runs, ~4.5 h wall (~9 quota h). New analyze_run rows: tested after the last edit, could-not-run exits,
   /tmp run before the first edit, before/after diffs, mean tool output chars, long turns, max prompt tokens, new
   files in patches. Session 1 runs peak at ~14-15k prompt tokens (near the reported 14,336 compaction threshold).
+
+### Compaction impact (2026-11-24, `analyze_run.py --compaction`, 12 graded 31B dev runs, 172 task runs, no OOD-45)
+The scorer and our bench run ADK compaction at 14,336 prompt tokens: everything but the last 5 events is summarised
+from text only (tool results dropped). Detected as a prompt-token drop after a turn >= 14,336.
+- **Almost universal:** 143/172 task runs compact, first at call 17.4 on average (v8 family about call 15);
+  52% of all calls run from a compacted prompt. Dropping 4 tool declarations (v8r1, -700 tokens) moved it only
+  15.0 -> 15.6: tool output drives growth (about 600 tokens per call), not the base prompt.
+- **Local damage is real:** event study around the first compaction (same tasks, 6 calls each side): failed-call rate
+  0.074 -> 0.123 (0.07 -> 0.14 on the first two calls). The new errors are content errors (old_string not found,
+  wrong path / line range: 2 in the 3 calls before vs 25 in the 2 calls after); format errors are unchanged. 30 of
+  139 first post-compaction calls are an `edit_file`, i.e. the model edits from code that was just summarised away.
+  It does not re-read to recover: re-reads of an earlier-read file are 0.27 per call before vs 0.26 after.
+- **Solves barely move:** the naive gap (79% solved without compaction vs 44% with) is difficulty: compacted runs are
+  long (34.5 vs 15.3 calls). Of 12 tasks with both compacted and non-compacted runs, the outcome flips in 1.
+  "Edit before compaction" (52% vs 34%) is confounded the same way.
+- **Verdict:** a moderate time/call tax (extra failed calls and repairs), not the main cause of failures. Worth cheap
+  fixes (re-read the exact lines right before an edit, small outputs to delay it); do not expect a large solve gain.
+  New `--ladder` rows: tasks that compacted, mean first compaction call, compacted tasks with an edit before it,
+  lost re-reads per task.

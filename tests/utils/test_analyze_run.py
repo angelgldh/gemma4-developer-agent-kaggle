@@ -404,3 +404,66 @@ def test_behaviour_reports_session2_rows_and_new_files(tmp_path: Path) -> None:
     assert beh["new files in patches"] == 1
     report = RunAnalysis.ladder([run / "regraded"]) if (run / "regraded").exists() else RunAnalysis.ladder([run])
     assert "| new files in patches | 1 |" in report
+
+
+# ---- compaction (ADK drops tool results once the prompt reaches the token threshold) -------------------------------
+def _p(tokens: int) -> dict:
+    return {"prompt_tokens": tokens, "completion_tokens": 50}
+
+
+NOT_FOUND = {"status": "error", "error": "old_string not found in pkg/a.py"}
+COMPACT_STEPS = [
+    step(5, "read_file", {"filepath": "pkg/a.py"}, metrics=_p(5000)),
+    step(9, "run_command", {"command": "sed -n 1,80p pkg/b.py"}, metrics=_p(9000)),
+    step(12, "edit_file", {"filepath": "pkg/a.py", "old_string": "x", "new_string": "y"}, metrics=_p(14500)),
+    step(15, "read_file", {"filepath": "pkg/a.py", "start_line": 10}, metrics=_p(4000)),     # compacted here
+    step(18, "edit_file", {"filepath": "pkg/b.py", "old_string": "q", "new_string": "r"}, obs=NOT_FOUND,
+         metrics=_p(4800)),
+    step(20, "run_command", {"command": "cat pkg/b.py"}, metrics=_p(5200)),
+    step(22, "read_file", {"filepath": "pkg/c.py"}, metrics=_p(6000)),                       # new file: not lost
+    step(25, "submit_patch", {}, metrics=_p(6500)),
+    step(26, msg="Done", event="final", metrics=_p(6600)),
+]
+
+
+def test_compaction_is_a_prompt_drop_after_the_threshold(tmp_path: Path) -> None:
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", COMPACT_STEPS))
+    assert t.compactions == 1 and t.first_compaction_call == 4
+    assert t.edited_before_compaction
+    assert t.lost_rereads == 2                       # a.py (read_file) and b.py (sed, then cat) read again
+    before, after = t.compaction_phases
+    assert (before["calls"], after["calls"]) == (3, 5)
+    assert (before["content errors"], after["content errors"]) == (0, 1)
+    assert (before["edit_file failed"], after["edit_file failed"]) == (0, 1)
+
+
+def test_no_compaction_below_the_threshold(tmp_path: Path) -> None:
+    steps = [step(5, "read_file", {"filepath": "a.py"}, metrics=_p(9000)),
+             step(6, "read_file", {"filepath": "a.py"}, metrics=_p(8000)),    # a drop, but never reached 14336
+             step(7, "submit_patch", {}, metrics=_p(8500))]
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", steps))
+    assert t.compactions == 0 and t.first_compaction_call is None and t.lost_rereads == 0
+    assert t.compaction_phases[1]["calls"] == 0
+
+
+def test_compaction_report_pools_runs(tmp_path: Path) -> None:
+    a = _run(tmp_path / "A", [{"instance_id": "t1", "resolved": "True", "tool_calls": "8", "duration_seconds": "26"},
+                              {"instance_id": "t2", "resolved": "False", "tool_calls": "3", "duration_seconds": "7"}])
+    write_trace(a / "results" / "traces" / "trace_t1.json", COMPACT_STEPS)
+    write_trace(a / "results" / "traces" / "trace_t2.json", [
+        step(5, "read_file", {"filepath": "a.py"}, metrics=_p(5000)), step(7, "submit_patch", {}, metrics=_p(5500))])
+    report = RunAnalysis.compaction_report([a])
+    assert "| tasks that compacted | 1/2 |" in report
+    assert "| solved, compacted | 1/1 |" in report and "| solved, not compacted | 0/1 |" in report
+    assert "| A | t1 | True | 8 | 1 | 4 | 3 | yes | 2 |" in report
+
+
+def test_compaction_on_the_final_reply_has_no_call_after_it(tmp_path: Path) -> None:
+    steps = [step(5, "read_file", {"filepath": "a.py"}, metrics=_p(15000)),
+             step(9, msg="Done", event="final", metrics=_p(5000))]
+    run = _run(tmp_path / "A", [{"instance_id": "t1", "resolved": "False", "tool_calls": "1", "duration_seconds": "9"}])
+    write_trace(run / "results" / "traces" / "trace_t1.json", steps)
+    t = TraceSummary.from_file(run / "results" / "traces" / "trace_t1.json")
+    assert t.compactions == 1 and t.first_compaction_call is None
+    assert "| mean first compaction call | - |" in RunAnalysis.compaction_report([run])
+    assert RunAnalysis(run).behaviour(["t1"])["mean first compaction call"] == 0

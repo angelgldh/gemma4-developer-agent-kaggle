@@ -18,6 +18,7 @@ Usage (.venv):
     python src/utils/analyze_run.py --compare runs/v2_dev12,runs/v2_dev24new runs/v3a_dev24   # merge runs per side
     python src/utils/analyze_run.py --compare s/v4c_r1,s/v4c_r2 s/v5_r1,s/v5_r2    # repeats: per-task k/N table
     python src/utils/analyze_run.py --ladder s/runs/v8/regraded s/runs/v8r1/regraded  # v8 ladder: one column per rung
+    python src/utils/analyze_run.py --compaction runs/v4a/regraded runs/v4b/regraded   # pooled compaction impact
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
-from common.constants import PUBLIC_TASKS_FILE
+from common.constants import COMPACTION_TOKEN_THRESHOLD, PUBLIC_TASKS_FILE
 from common.repo_utils import RunLayout, as_bool, diff_files
 from utils import constants as C
 
@@ -102,6 +103,7 @@ class TraceSummary:
     text_turns: int = 0             # model replies without a tool call (excluding the final answer)
     end_seconds: float | None = None  # elapsed time of the last agent step (tool call or text)
     turns: list[tuple[int, int]] = field(default_factory=list)  # (prompt, completion) tokens of each model reply
+    turn_times: list[float | None] = field(default_factory=list)  # elapsed seconds of each reply in `turns`
 
     @classmethod
     def from_file(cls, path: Path) -> TraceSummary:
@@ -139,7 +141,7 @@ class TraceSummary:
         times = [(s.get("extra") or {}).get("elapsed_s") for s in steps if s.get("source") == "agent"]
         end = max((x for x in times if x is not None), default=None)
         return cls(calls, timeline, final, (t.get("final_metrics") or {}).get("total_tokens"), text_turns, end,
-                   list(turns.values()))
+                   list(turns.values()), [k if isinstance(k, (int, float)) else None for k in turns])
 
     @property
     def n_calls(self) -> int:
@@ -370,6 +372,68 @@ class TraceSummary:
     def max_prompt_tokens(self) -> int:
         return max((p for p, _ in self.turns), default=0)
 
+    # ---- compaction: at COMPACTION_TOKEN_THRESHOLD prompt tokens ADK summarises older events from their text only --
+    @cached_property
+    def compaction_times(self) -> list[float]:
+        """Elapsed seconds of each reply whose prompt was compacted: smaller than the previous prompt, which had
+        reached the threshold (prompts otherwise only grow)."""
+        out = []
+        for i in range(1, len(self.turns)):
+            prev, cur = self.turns[i - 1][0], self.turns[i][0]
+            if prev >= COMPACTION_TOKEN_THRESHOLD and cur < prev and self.turn_times[i] is not None:
+                out.append(self.turn_times[i])
+        return out
+
+    @property
+    def compactions(self) -> int:
+        return len(self.compaction_times)
+
+    @cached_property
+    def _after_compaction(self) -> list[bool]:
+        first = self.compaction_times[0] if self.compaction_times else None
+        return [first is not None and c["t"] is not None and c["t"] >= first for c in self.calls]
+
+    @property
+    def first_compaction_call(self) -> int | None:
+        """1-based index of the first call made from a compacted prompt."""
+        return next((i + 1 for i, after in enumerate(self._after_compaction) if after), None)
+
+    @property
+    def edited_before_compaction(self) -> bool:
+        return any(not self._after_compaction[i] for i in self.successful_edits)
+
+    @staticmethod
+    def _read_path(call: dict) -> str | None:
+        if call["name"] == "read_file":
+            return str(call["args"].get("filepath") or call["args"].get("path") or "") or None
+        if call["name"] == "run_command":
+            m = re.match(C.SHELL_READ_PATTERN, str(call["args"].get("command", "")))
+            return m.group(1) if m else None
+        return None
+
+    @property
+    def lost_rereads(self) -> int:
+        """Reads after the first compaction of a file already read before it (the earlier read was dropped)."""
+        before = {p for c, after in zip(self.calls, self._after_compaction, strict=True)
+                  if not after and (p := self._read_path(c))}
+        return sum(after and self._read_path(c) in before
+                   for c, after in zip(self.calls, self._after_compaction, strict=True))
+
+    @property
+    def compaction_phases(self) -> tuple[dict[str, int], dict[str, int]]:
+        """Call counts before and after the first compaction (the same task on both sides: difficulty cancels)."""
+        phases = ({}, {})
+        for i, (c, kind, after) in enumerate(zip(self.calls, self.error_kinds, self._after_compaction, strict=True)):
+            d = phases[after]
+            d["calls"] = d.get("calls", 0) + 1
+            d["failed calls"] = d.get("failed calls", 0) + bool(kind)
+            d["content errors"] = d.get("content errors", 0) + (kind == "content")
+            d["edit_file calls"] = d.get("edit_file calls", 0) + (c["name"] == "edit_file")
+            d["edit_file failed"] = d.get("edit_file failed", 0) + (c["name"] == "edit_file" and bool(kind))
+            d["repeat after error"] = d.get("repeat after error", 0) + (i in self._repeat_after_error)
+        keys = ("calls", "failed calls", "content errors", "edit_file calls", "edit_file failed", "repeat after error")
+        return tuple({k: d.get(k, 0) for k in keys} for d in phases)
+
     @property
     def tool_counts(self) -> Counter:
         return Counter(c["name"] for c in self.calls)
@@ -594,6 +658,14 @@ class RunAnalysis:
                 "new files in patches": sum(len(re.findall(C.NEW_FILE_PATTERN, self.patch_text(tid), re.M))
                                             for tid in by_id),
             })
+            compacted = [t for t in traces if t.compactions]
+            out.update({
+                "tasks that compacted": len(compacted),
+                "mean first compaction call": round(sum(firsts) / len(firsts), 1) if (firsts := [
+                    t.first_compaction_call for t in compacted if t.first_compaction_call]) else 0,
+                "compacted tasks with an edit before it": sum(t.edited_before_compaction for t in compacted),
+                "lost re-reads per task": round(sum(t.lost_rereads for t in traces) / n, 2),
+            })
             edits = [t.first_edit_seconds for t in traces if t.first_edit_seconds is not None]
             if edits:
                 out["mean seconds to first edit"] = round(sum(edits) / len(edits), 1)
@@ -670,6 +742,61 @@ class RunAnalysis:
         lines += ["| " + k + " | " + " | ".join(str(d.get(k, "-")) for d in data) + " |" for k in keys]
         return "\n".join(lines)
 
+    @staticmethod
+    def compaction_report(runs: list[Path]) -> str:
+        """Pool several runs: who compacts, when, solve rates with / without compaction, and per-call error rates
+        before vs after the first compaction within the same tasks."""
+        per_task, pooled = [], []
+        for run in runs:
+            run = Path(run)
+            a = RunAnalysis(run)
+            name = run.parent.name if run.name == C.REGRADED_DIR_NAME else run.name
+            for r in a.rows():
+                tp = a.trace_path(r["instance_id"])
+                if not tp.exists():
+                    continue
+                tr = TraceSummary.from_file(tp)
+                pooled.append((_is_resolved(r), tr))
+                per_task.append([name, r["instance_id"], r["resolved"], tr.n_calls, tr.compactions,
+                                 tr.first_compaction_call or "-", tr.first_successful_edit_call or "-",
+                                 ("yes" if tr.edited_before_compaction else "no") if tr.compactions else "-",
+                                 tr.lost_rereads])
+        frac = lambda xs: f"{sum(xs)}/{len(xs)}"  # noqa: E731
+        comp = [(ok, t) for ok, t in pooled if t.compactions]
+        plain = [(ok, t) for ok, t in pooled if not t.compactions]
+        early = [ok for ok, t in comp if t.edited_before_compaction]
+        late = [ok for ok, t in comp if not t.edited_before_compaction]
+        phase = [Counter(), Counter()]
+        for _, t in comp:
+            for side, d in zip(phase, t.compaction_phases, strict=True):
+                side.update(d)
+        rate = lambda d, k, of="calls": f"{d[k] / d[of]:.2f}" if d[of] else "-"  # noqa: E731
+        mean = lambda xs: round(sum(xs) / len(xs), 1) if xs else "-"  # noqa: E731
+        summary = {
+            "tasks that compacted": frac([bool(t.compactions) for _, t in pooled]),
+            "solved, compacted": frac([ok for ok, _ in comp]),
+            "solved, not compacted": frac([ok for ok, _ in plain]),
+            "solved, compacted, edit before it": frac(early),
+            "solved, compacted, no edit before it": frac(late),
+            "mean calls, compacted / not": f"{mean([t.n_calls for _, t in comp])} / {mean([t.n_calls for _, t in plain])}",
+            "mean first compaction call": mean([t.first_compaction_call for _, t in comp if t.first_compaction_call]),
+            "mean compactions per compacted task": mean([t.compactions for _, t in comp]),
+            "share of calls after the first compaction": rate(
+                {"a": phase[1]["calls"], "calls": phase[0]["calls"] + phase[1]["calls"]}, "a"),
+            "lost re-reads per compacted task": mean([t.lost_rereads for _, t in comp]),
+        }
+        for label, key, of in (("failed calls per call", "failed calls", "calls"),
+                               ("content errors per call", "content errors", "calls"),
+                               ("edit_file failure rate", "edit_file failed", "edit_file calls"),
+                               ("repeats after an error per call", "repeat after error", "calls")):
+            summary[f"{label} (before / after compaction)"] = f"{rate(phase[0], key, of)} / {rate(phase[1], key, of)}"
+        lines = ["| measure | value |", "|---|---|"] + [f"| {k} | {v} |" for k, v in summary.items()]
+        cols = ["run", "task", "resolved", "calls", "compactions", "first compaction call", "first edit call",
+                "edit before compaction", "lost re-reads"]
+        lines += ["", "| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+        lines += ["| " + " | ".join(str(x) for x in row) + " |" for row in per_task]
+        return "\n".join(lines)
+
     def write_report(self) -> str:
         """Write analysis/summary.md and the per-task timelines; return the summary markdown."""
         out = self.run / "analysis"
@@ -729,6 +856,9 @@ class RunAnalysis:
 def main() -> int:
     if len(sys.argv) >= 3 and sys.argv[1] == "--ladder":         # one column per run: the v8 ladder report
         print(RunAnalysis.ladder([Path(p) for p in sys.argv[2:]]))
+        return 0
+    if len(sys.argv) >= 3 and sys.argv[1] == "--compaction":     # pooled compaction impact over several runs
+        print(RunAnalysis.compaction_report([Path(p) for p in sys.argv[2:]]))
         return 0
     if len(sys.argv) == 4 and sys.argv[1] == "--compare":   # each side: one run folder or several, comma-separated
         side = lambda arg: [Path(p) for p in arg.split(",")]  # noqa: E731

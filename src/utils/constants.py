@@ -89,6 +89,8 @@ PYTEST_COULD_NOT_RUN_EXITS = frozenset({2, 3, 4, 5})   # interrupted / internal 
 BEFORE_AFTER_PATTERN = r"git stash.*diff"           # one command: run the repro on the original and the patched code
 LONG_TURN_TOKENS = 1500                             # completion tokens of one reply ("fatal long turns", Zavdi)
 NEW_FILE_PATTERN = r"^new file mode"
+# ---- compaction: a file read again after compaction dropped the first read -----------------------------------------
+SHELL_READ_PATTERN = r"""^\s*(?:cd \S+\s*&&\s*)?(?:cat|head|tail|nl|sed -n)\s+(?:[-\w,'"]+\s+)*([\w./-]+\.\w+)"""
 DEFAULT_CALL_CAP = 28                                    # used when a run has no run_info.json eval_section
 OBSERVATION_KEYS = ("status", "exit_code", "error", "stdout", "stderr", "content", "patch_size", "files_changed")
 
