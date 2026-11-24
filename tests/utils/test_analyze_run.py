@@ -11,8 +11,10 @@ from utils.analyze_run import RunAnalysis, TraceSummary, leak_hits, short
 
 
 def step(elapsed: float, name: str | None = None, args: dict | None = None, msg: str = "", obs: dict | None = None,
-         event: str | None = None) -> dict:
+         event: str | None = None, metrics: dict | None = None) -> dict:
     s: dict = {"source": "agent", "message": msg, "extra": {"elapsed_s": elapsed}}
+    if metrics:
+        s["metrics"] = metrics
     if name:
         s["tool_calls"] = [{"function_name": name, "arguments": args or {}}]
         s["observation"] = {"content": json.dumps(obs or {"status": "ok"})}
@@ -347,3 +349,58 @@ def test_regraded_folder_finds_the_runs_traces(tmp_path: Path) -> None:
     report = RunAnalysis.ladder([run / "regraded"])
     assert "| resolved | 1/1 |" in report and "| solved by minute 8 | 0/1 |" in report
     assert "| malformed calls per task | 2.0 |" in report                      # behaviour from the run's traces
+
+
+# ---- session 2 measures: verify, repro, before/after, output size, long turns, new files in the patch ------------
+VERIFY = ("python -c \"import ast,sys; [ast.parse(open(f).read()) for f in sys.argv[1:]]\" pkg/a.py && "
+          "timeout 150 python -m pytest tests/test_a.py -q > /tmp/out.txt 2>&1; echo PYTEST_EXIT=$?; tail -n 5 /tmp/out.txt")
+BEFORE_AFTER = ("git stash -q && timeout 20 python /tmp/repro.py > /tmp/before.txt 2>&1; git stash pop -q && "
+                "timeout 20 python /tmp/repro.py > /tmp/after.txt 2>&1; diff /tmp/before.txt /tmp/after.txt | head -30")
+S2_STEPS = [
+    step(5, "run_command", {"command": "cat > /tmp/repro.py << 'EOF'\nprint(1)\nEOF"},
+         metrics={"prompt_tokens": 5000, "completion_tokens": 100}),
+    step(8, "run_command", {"command": "timeout 20 python /tmp/repro.py"}, obs={"status": "ok", "stdout": "x" * 200},
+         metrics={"prompt_tokens": 6000, "completion_tokens": 50}),
+    step(20, "run_command", {"command": HEREDOC_EDIT}, metrics={"prompt_tokens": 7000, "completion_tokens": 1600}),
+    step(30, "run_command", {"command": VERIFY}, obs={"status": "ok", "exit_code": 0, "stdout": "PYTEST_EXIT=4\n"},
+         metrics={"prompt_tokens": 9000, "completion_tokens": 80}),
+    step(35, "run_command", {"command": BEFORE_AFTER}, metrics={"prompt_tokens": 9500, "completion_tokens": 60}),
+    step(40, "submit_patch", {}, obs={"status": "ok", "patch_size": 10, "files_changed": 1},
+         metrics={"prompt_tokens": 9900, "completion_tokens": 20}),
+    step(41, msg="Done", event="final"),
+]
+
+
+def test_session2_trace_measures(tmp_path: Path) -> None:
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", S2_STEPS))
+    assert t.first_edit_call == 3                          # a heredoc edit is an edit
+    assert t.tmp_runs_before_first_edit == 1               # writing the script is not running it
+    assert t.tested_after_last_edit and t.syntax_checks == 1
+    assert t.pytest_could_not_run == 1                     # exit 4: the test could not run
+    assert t.before_after_diffs == 1
+    assert t.long_turns == 1 and t.max_prompt_tokens == 9900
+    assert t.mean_output_chars > 0
+
+
+def test_tested_after_last_edit_needs_a_check_after_the_edit(tmp_path: Path) -> None:
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", [
+        step(5, "run_command", {"command": VERIFY}), step(9, "run_command", {"command": HEREDOC_EDIT}),
+        step(10, "submit_patch", {})]))
+    assert not t.tested_after_last_edit and t.tmp_runs_before_first_edit == 0
+
+
+def test_behaviour_reports_session2_rows_and_new_files(tmp_path: Path) -> None:
+    run = _run(tmp_path / "v8r5", [{"instance_id": "t1", "resolved": "True", "tool_calls": "6", "duration_seconds": "41"}])
+    write_trace(run / "results" / "traces" / "trace_t1.json", S2_STEPS)
+    (run / "patches").mkdir()
+    (run / "patches" / "t1.patch").write_text(
+        "diff --git a/pkg/a.py b/pkg/a.py\n--- a/pkg/a.py\n+++ b/pkg/a.py\n@@ -1 +1 @@\n-x\n+y\n"
+        "diff --git a/repro.py b/repro.py\nnew file mode 100644\n--- /dev/null\n+++ b/repro.py\n@@ -0,0 +1 @@\n+print(1)\n")
+    beh = RunAnalysis(run).behaviour(["t1"])
+    assert beh["tasks tested after the last edit"] == 1 and beh["tasks with a syntax check"] == 1
+    assert beh["tasks with a /tmp run before the first edit"] == 1 and beh["tasks with a before/after diff"] == 1
+    assert beh["pytest could-not-run exits per task"] == 1.0
+    assert beh["long turns per task"] == 1.0 and beh["mean max prompt tokens"] == 9900
+    assert beh["new files in patches"] == 1
+    report = RunAnalysis.ladder([run / "regraded"]) if (run / "regraded").exists() else RunAnalysis.ladder([run])
+    assert "| new files in patches | 1 |" in report

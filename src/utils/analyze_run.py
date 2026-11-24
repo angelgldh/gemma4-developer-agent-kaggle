@@ -101,6 +101,7 @@ class TraceSummary:
     tokens: int | None = None
     text_turns: int = 0             # model replies without a tool call (excluding the final answer)
     end_seconds: float | None = None  # elapsed time of the last agent step (tool call or text)
+    turns: list[tuple[int, int]] = field(default_factory=list)  # (prompt, completion) tokens of each model reply
 
     @classmethod
     def from_file(cls, path: Path) -> TraceSummary:
@@ -109,6 +110,7 @@ class TraceSummary:
         calls, timeline = [], []
         # One model reply is logged as several events (thinking, text, tool call) with the same elapsed_s.
         replies: dict[object, bool] = {}   # reply key -> has a tool call (or is the final answer)
+        turns: dict[object, tuple[int, int]] = {}
         for i, s in enumerate(steps):
             if s.get("source") != "agent":
                 continue
@@ -118,6 +120,9 @@ class TraceSummary:
             obs = s.get("observation")
             key = elapsed if elapsed is not None else f"step{i}"
             replies[key] = replies.get(key, False) or bool(tcs) or (s.get("extra") or {}).get("event_type") == "final"
+            m = s.get("metrics") or {}
+            if m:
+                turns[key] = (int(m.get("prompt_tokens") or 0), int(m.get("completion_tokens") or 0))
             if not tcs:
                 timeline.append(f"- **t={elapsed:.0f}s** (text) {short(msg, 400)}" if elapsed else f"- (text) {short(msg, 400)}")
                 continue
@@ -133,7 +138,8 @@ class TraceSummary:
         text_turns = sum(not acted for acted in replies.values())
         times = [(s.get("extra") or {}).get("elapsed_s") for s in steps if s.get("source") == "agent"]
         end = max((x for x in times if x is not None), default=None)
-        return cls(calls, timeline, final, (t.get("final_metrics") or {}).get("total_tokens"), text_turns, end)
+        return cls(calls, timeline, final, (t.get("final_metrics") or {}).get("total_tokens"), text_turns, end,
+                   list(turns.values()))
 
     @property
     def n_calls(self) -> int:
@@ -149,11 +155,11 @@ class TraceSummary:
 
     @property
     def first_edit_call(self) -> int | None:
-        first = next((i + 1 for i, c in enumerate(self.calls) if c["name"] in C.EDIT_TOOLS), None)
-        if first is None:  # edits via shell (sed -i, cat >, python -c) also count
-            first = next((i + 1 for i, c in enumerate(self.calls)
-                          if c["name"] == "run_command" and re.search(C.SHELL_EDIT_PATTERN, str(c["args"]))), None)
-        return first
+        """First edit attempt: an edit tool, or a shell edit (sed -i, > /workspace, heredoc Python replace)."""
+        return next((i + 1 for i, c in enumerate(self.calls) if c["name"] in C.EDIT_TOOLS or (
+            c["name"] == "run_command" and (re.search(C.SHELL_EDIT_PATTERN, str(c["args"]))
+                                            or re.search(C.HEREDOC_EDIT_PATTERN, str(c["args"].get("command", "")), re.S)))),
+                    None)
 
     @property
     def pytest_calls(self) -> list[int]:
@@ -322,6 +328,48 @@ class TraceSummary:
         failed = {i for i, k in enumerate(self.error_kinds) if k}
         return len(failed | self._rereads | self._reruns | self._repeat_submits)
 
+    # ---- session 2: verify template, /tmp repro, before/after diff, output size, long turns ---------------------
+    def _commands(self, pattern: str, flags: int = 0) -> list[int]:
+        return [i for i, c in enumerate(self.calls)
+                if c["name"] == "run_command" and re.search(pattern, str(c["args"].get("command", "")), flags)]
+
+    @property
+    def tested_after_last_edit(self) -> bool:
+        """A test or scratch-check run after the last successful edit (the patch that is graded was checked)."""
+        if not self.successful_edits:
+            return False
+        last = self.successful_edits[-1]
+        return any(i > last for i in self._commands(C.CHECK_RUN_PATTERN))
+
+    @property
+    def syntax_checks(self) -> int:
+        return len(self._commands(C.SYNTAX_CHECK_PATTERN))
+
+    @property
+    def pytest_could_not_run(self) -> int:
+        return sum(code in C.PYTEST_COULD_NOT_RUN_EXITS for code in self.pytest_exits_seen)
+
+    @property
+    def tmp_runs_before_first_edit(self) -> int:
+        first = self.successful_edits[0] if self.successful_edits else len(self.calls)
+        return sum(i < first for i in self._commands(C.TMP_CHECK_PATTERN))
+
+    @property
+    def before_after_diffs(self) -> int:
+        return len(self._commands(C.BEFORE_AFTER_PATTERN, re.S))
+
+    @property
+    def mean_output_chars(self) -> float:
+        return sum(len(c["obs"]) for c in self.calls) / max(1, len(self.calls))
+
+    @property
+    def long_turns(self) -> int:
+        return sum(comp > C.LONG_TURN_TOKENS for _, comp in self.turns)
+
+    @property
+    def max_prompt_tokens(self) -> int:
+        return max((p for p, _ in self.turns), default=0)
+
     @property
     def tool_counts(self) -> Counter:
         return Counter(c["name"] for c in self.calls)
@@ -455,6 +503,13 @@ class RunAnalysis:
             return RunLayout.of(self.run.parent).trace(task_id)
         return self.layout.trace(task_id)
 
+    def patch_text(self, task_id: str) -> str:
+        """The run's final patch for a task (a regraded/ folder reads its parent run's patches)."""
+        regraded = self.run.name == C.REGRADED_DIR_NAME or self.run.name.startswith(C.REGRADED_AT_GLOB.rstrip("*"))
+        layout = RunLayout.of(self.run.parent) if regraded else self.layout
+        f = layout.patches_dir / f"{task_id}.patch"
+        return f.read_text() if f.exists() else ""
+
     def call_cap(self) -> int:
         info = self.run / "run_info.json"
         ev = json.loads(info.read_text()).get("eval_section", {}) if info.exists() else {}
@@ -526,6 +581,18 @@ class RunAnalysis:
                 "tasks first edit after call 12": sum((t.first_successful_edit_call or 0) > C.LATE_FIRST_EDIT_CALL for t in traces),
                 "write_file calls": sum(t.tool_counts["write_file"] for t in traces),
                 **{f"{k} errors per task": round(cats[k] / n, 2) for k in ("format", "harness", "content", "budget")},
+            })
+            out.update({
+                "tasks tested after the last edit": sum(t.tested_after_last_edit for t in traces),
+                "tasks with a syntax check": sum(t.syntax_checks > 0 for t in traces),
+                "pytest could-not-run exits per task": round(sum(t.pytest_could_not_run for t in traces) / n, 2),
+                "tasks with a /tmp run before the first edit": sum(t.tmp_runs_before_first_edit > 0 for t in traces),
+                "tasks with a before/after diff": sum(t.before_after_diffs > 0 for t in traces),
+                "mean tool output chars": round(sum(t.mean_output_chars for t in traces) / n),
+                "long turns per task": round(sum(t.long_turns for t in traces) / n, 2),
+                "mean max prompt tokens": round(sum(t.max_prompt_tokens for t in traces) / n),
+                "new files in patches": sum(len(re.findall(C.NEW_FILE_PATTERN, self.patch_text(tid), re.M))
+                                            for tid in by_id),
             })
             edits = [t.first_edit_seconds for t in traces if t.first_edit_seconds is not None]
             if edits:
