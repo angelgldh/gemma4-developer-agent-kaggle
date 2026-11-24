@@ -386,3 +386,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 - Fix before session 2: "scratch scripts only under /tmp; never create files in /workspace except source files the fix
   needs"; a firmer "after submit_patch succeeds, reply Done, never resubmit"; analyze_run first_edit_call must count
   heredoc edits (v8r2 shows 28 calls before the first edit, an artifact).
+
+### Submission v7 = variant v8s (2026-11-24, ref 58838424)
+- v8 with `max_time_minutes` 8 (was the 30-min ladder ceiling); prompt, tools and 40 calls unchanged; time not told.
+  Replaces v6 in submission/. Submit notebook version 7; zip checked identical to submission/. Score: pending.
