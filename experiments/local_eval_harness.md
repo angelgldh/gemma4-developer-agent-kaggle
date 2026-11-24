@@ -293,6 +293,28 @@ considered and dropped (cost; the user prefers Kaggle quota).
   analyze_run rows include the use check "tasks with issue_probe as first call".
 - Playground `check_probe(task)` scores the step without a model (original code vs reference fix).
 
+## v8 ladder (2026-11-24)
+
+Why: the strong public bundles are all one plain recipe; our trace analysis (124 31B runs, 4,016 calls) found ~22%
+of calls wasted: 38% of `edit_file` calls malformed (a long string swallows the next parameter; `run_command` 0/1,544),
+`write_file` 97/99 failed (writes to /tmp), skills ~1 call in 7 with no gain, repeat submits (a session only ends on a
+text-only reply after `submit_patch`; "every reply must be a tool call" kept it looping).
+- Rungs (one change each, kept if the target behaviour measure moves and solves drop by <= 1): R0 v8 (0.22 recipe,
+  no time told, no get_status, 30-min ceiling) -> R1 tool trim (+R1b write_file side test, wf4) -> R2 safe heredoc
+  edits -> R3 call plan -> R4 tool-usage guidance -> R5 show the bug -> R5b tests-first (prompt-only) -> R6
+  thinking / announced time / footer & MEMO -> final: real cap from the curve, ~20 tasks, timing, OOD-45 report-only.
+  Call cap fixed at 40. Tasks: probe8 (+ wf4 for R1b, + 3 issue-example tasks for R5).
+- Deliberately not tested: multi-agent, skills, LoRA, candidates + test selection, smaller models, graph/embedding
+  tools, call caps other than 40, temperature (0.2), single-call prompt tuning, localization helpers.
+- Machinery: `build_ladder.py` (embeds committed bundles + per-bundle task lists + hashes; copies install / vllm /
+  harness cells from debug_run; ladder cells in `utils/ladder_cells.py`), the snapshot watcher (finds the agent's
+  `swegemma_sandbox_*/workspace` by the baseline tag; ignores the later grading sandbox; never writes an empty patch
+  after teardown), `grade_patches.py --at-minutes`, `analyze_run.py --ladder` with per-call behaviour measures
+  (malformed calls, error categories, repeat-after-error, re-runs without an edit, re-reads, repeat submits, seconds
+  after submit, heredoc vs edit_file edits, first successful edit, wasted-call share), the same facts in the judge.
+- Caveat: no announced time + 30-min ceiling paces differently from the real scorer; the final session re-measures
+  with the real cap.
+
 ## Using it in the iteration cycle
 
 1. Idea (from failure labels of the last run) → 2. variant bundle (one change) → 3. overnight A/B on the dev set →

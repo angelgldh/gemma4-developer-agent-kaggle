@@ -350,3 +350,13 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   "Argument 'skill_name' is required"). The hazard the gold write-ups describe, now seen in our own traces.
 - Rework candidate v7b: write the example with `run_command` (flat string heredoc to /tmp/issue_example.py), then
   call the probe with a short `args={"file": "/tmp/issue_example.py"}`.
+
+## v8 ladder (built 2026-11-24)
+
+- Session 1 bundles: `v8` (R0: the public 0.22 "3 tweaks" recipe on Budget-Fit, credited; time not told, no
+  get_status, 30-min ceiling), `v8r1` (tool trim), `v8r1wf` (write_file side test on wf4), `v8r2` (heredoc edits).
+  Pass bars in each NOTES.md. Design and what is not tested: experiments/local_eval_harness.md "v8 ladder".
+- Baseline behaviour of older bundles (analyze_run --ladder, 31B): malformed calls per task v4b 0.67, v4c 3.42,
+  v7a 3.86; repeat submits per task v4b 3.67, v4c 2.96; edit_file failure rate v4c 0.62; tasks with the first
+  successful edit after call 12: v4b 12/24, v4c 13/24.
+
