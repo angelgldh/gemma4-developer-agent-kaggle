@@ -360,3 +360,29 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
   v7a 3.86; repeat submits per task v4b 3.67, v4c 2.96; edit_file failure rate v4c 0.62; tasks with the first
   successful edit after call 12: v4b 12/24, v4c 13/24.
 
+
+### Session 1 results (Kaggle 31B, Docker re-grade incl. snapshots at minutes 4/6/8/10; leak audits clean)
+| measure | v8 (R0) | v8r1 (R1) | v8r2 (R2) | v8r1wf (R1b, wf4) |
+|---|---|---|---|---|
+| resolved | **3/8** | 2/8 | 2/8 | 2/4 |
+| solved by min 4 / 6 / 8 / 10 | 2/2/3/3 | 2/2/2/2 | 2/2/2/2 | 1/1/2/2 |
+| mean s/task, calls | 316, 29.9 | 423, 31.5 | 308, 23.6 | 388, 25.2 |
+| malformed calls/task | 0.62 | 0.62 | **0.12** | 0 |
+| content errors/task | 2.0 | 1.75 | **0.12** | 0.5 |
+| repeat submits/task | 0 | 3.12 | 4.38 | 0 |
+| wasted call share | 0.10 | 0.19 | 0.17 | 0.05 |
+
+- Solves: v8 = httpx_3672, requests_7328, rich_3905; v8r1 and v8r2 lose requests_7328 (v8r1 ran out of calls with a
+  scratch `reproduce_bug.py` inside the repo; v8r2 judged fix_wrong_detail). 1 task difference is inside noise.
+- R1 (tool trim): **dropped** in its current wording. Slower, more waste, and the heredoc instruction made the model
+  write scratch scripts into /workspace, which then show in `files_changed` and cause delete-and-resubmit loops
+  (up to 25 submits on rich_3905). Judge labels unchanged vs v8 except requests_7328.
+- R1b: the model never used `write_file`, even on the two new-file tasks (fastapi_15280/14978 need a new docs_src
+  file; neither run created one). No evidence that write_file adds value; no harm from having it either.
+- R2 (heredoc edits): edit mechanics fixed (malformed 0.62 -> 0.12, content errors 2.0 -> 0.12, edit failures 0), but
+  inherits R1's scratch-file loop (4.38 repeat submits/task). Promising; to be re-run with the loop fixed.
+- Curve: every v8 solve is in the patch by minute 8; nothing gained after. Supports an 8-minute cap.
+- Judge (v8 -> v8r2): resolved_inefficient 3 -> 0, fix-phase labels 3 -> 5; fixable_by prompt 7 -> 6.
+- Fix before session 2: "scratch scripts only under /tmp; never create files in /workspace except source files the fix
+  needs"; a firmer "after submit_patch succeeds, reply Done, never resubmit"; analyze_run first_edit_call must count
+  heredoc edits (v8r2 shows 28 calls before the first edit, an artifact).
