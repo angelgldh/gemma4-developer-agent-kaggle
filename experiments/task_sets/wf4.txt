@@ -1,0 +1,6 @@
+# wf4: side test for write_file (ladder R1b). 2 tasks whose reference fix adds a new file + 2 that do not.
+# All calibrated locally (full_v1). Public dev tasks only.
+fastapi_15280  # new file: docs_src/vibe/tutorial001_py310.py
+fastapi_14978  # new file: docs_src/strict_content_type/tutorial001_py310.py
+rich_3905  # no new file (probe8 control)
+requests_7328  # no new file (probe8)
