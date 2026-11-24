@@ -390,3 +390,12 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 ### Submission v7 = variant v8s (2026-11-24, ref 58838424)
 - v8 with `max_time_minutes` 8 (was the 30-min ladder ceiling); prompt, tools and 40 calls unchanged; time not told.
   Replaces v6 in submission/. Submit notebook version 7; zip checked identical to submission/. Score: pending.
+
+### Session 2 (pushed 2026-11-24, ladder notebook v2, commit 685561f): running
+- Bundles (pass bars in each NOTES.md; design from reports/Prompting tricks for Gemma agent.md):
+  `v8r2b` (R2 + patch hygiene) / `v8t2` (thinking 2048) / `v8v` (verify command with PYTEST_EXIT, v2 revived) /
+  `v8o` (small tool outputs) on probe8, vs session 1's v8; `v8r5` (show the bug + before/after diff) on
+  issue_examples14 vs v7a's run (data/runs/probe_v7_20261121/runs/v7a; weaker control, chosen to save quota).
+- 46 task runs, ~4.5 h wall (~9 quota h). New analyze_run rows: tested after the last edit, could-not-run exits,
+  /tmp run before the first edit, before/after diffs, mean tool output chars, long turns, max prompt tokens, new
+  files in patches. Session 1 runs peak at ~14-15k prompt tokens (near the reported 14,336 compaction threshold).
