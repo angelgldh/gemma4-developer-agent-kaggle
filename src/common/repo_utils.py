@@ -15,6 +15,7 @@ from common.constants import (
     PATCHES_SUBDIR,
     REGRADED_SUBDIR,
     REPO_ROOT,
+    SNAPSHOTS_SUBDIR,
     TASK_RESULTS_SUBDIR,
     TEST_OUTPUTS_SUBDIR,
 )
@@ -103,6 +104,29 @@ class RunLayout:
 
     def regraded_test_output(self, task_id: str) -> Path:
         return self.regraded_dir / TEST_OUTPUTS_SUBDIR / f"{task_id}.txt"
+
+    def snapshots(self, task_id: str) -> list[tuple[float, Path]]:
+        """Ladder runs: (seconds since the agent started, patch file) of every snapshot, in time order."""
+        d = self.base / SNAPSHOTS_SUBDIR / task_id
+        found = []
+        for f in d.glob("*.patch") if d.is_dir() else []:
+            try:
+                found.append((float(f.stem), f))
+            except ValueError:
+                continue
+        return sorted(found)
+
+    def has_snapshots(self, task_id: str) -> bool:
+        return bool(self.snapshots(task_id))
+
+    def patch_at(self, task_id: str, seconds: float, duration: float | None = None) -> str:
+        """The patch the agent had at `seconds`: the final patch once the agent had finished, else the latest
+        snapshot taken at or before `seconds` ("" before the first one)."""
+        if duration is not None and seconds >= duration:
+            final = self.patches_dir / f"{task_id}.patch"
+            return final.read_text() if final.exists() else ""
+        before = [f for t, f in self.snapshots(task_id) if t <= seconds]
+        return before[-1].read_text() if before else ""
 
     def trace(self, task_id: str) -> Path:
         return self.run / "results" / "traces" / f"trace_{task_id}.json"

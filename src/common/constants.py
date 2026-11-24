@@ -27,6 +27,8 @@ EVAL_CONFIG_NAMES = ("eval_config.yaml", "eval_config.yml")
 KAGGLE_DEBUG_SUBDIR = "debug_out"                   # Kaggle debug runs nest summary.csv + patches/ here
 TASK_RESULTS_SUBDIR = "task_results"                # local runs: full TaskResult per task (incl. test_output)
 PATCHES_SUBDIR = "patches"
+SNAPSHOTS_SUBDIR = "snapshots"                      # ladder runs: <task>/<seconds>.patch while the agent works
+REGRADED_AT_PREFIX = "regraded_at_"                # grade_patches.py --at-minutes T writes <run>/regraded_at_<T>/
 TEST_OUTPUTS_SUBDIR = "test_outputs"                # grading output per task (<id>.txt)
 REGRADED_SUBDIR = "regraded"                        # grade_patches.py writes <run>/regraded/
 
