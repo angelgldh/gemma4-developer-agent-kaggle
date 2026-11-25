@@ -24,7 +24,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | v3 | 2026-11-14 | a5b2b82 | 31B | = variant v3b: tool call every turn, narrow reads, small edits, syntax check before tests | dev24 E4B: 5/24 (same as v2, better behaviour); 31B dev24: 11/24 (local re-grade) | 0.13 | scored (ref 58346249) |
 | v4 | 2026-11-16 | 17e223c | 31B | = variant v4a: 60-call cap, five-step routine prompt, 4 step skills + 3 helper scripts, graph tools | 31B dev24 run in progress (debug_run v6); E4B smoke: rich_3905 resolved 2/2 | **timed out** (no score) | error: over 12 h (ref 58437153) |
 | v5 | 2026-11-20 | 3fe8678 | 31B | = variant v4c: v4b fitted to time (thinking 2048, 40 calls, 6 min, no graph tools) | 31B dev24 time check NOT run before submitting (user's call); 31B dev24 11/24 (run afterwards) | 0.12 | scored (ref 58619959; ~13 h from submit to score, incl. queue) |
-| v6 | 2026-11-21 | (this commit) | 31B | = variant v6: SequentialAgent analyst (repro + locate + P2P baseline) -> 2 parallel fixers (SEARCH/REPLACE) -> selector (candidates.py pick, always submits); 6 min / 40 calls | never run on 31B; E4B spike only (rich_3905 unresolved, 610 s of 720) | pending | submitted 2026-11-21 21:49 UTC (ref 58688352; user's call: v6 as is) |
+| v6 | 2026-11-21 | (this commit) | 31B | = variant v6: SequentialAgent analyst (repro + locate + P2P baseline) -> 2 parallel fixers (SEARCH/REPLACE) -> selector (candidates.py pick, always submits); 6 min / 40 calls | never run on 31B; E4B spike only (rich_3905 unresolved, 610 s of 720) | **timed out** (no score) | error: over 12 h (ref 58688352; user's call: v6 as is) |
 
 ---
 

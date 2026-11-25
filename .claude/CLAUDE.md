@@ -46,6 +46,7 @@ Host: Google DeepMind. Repo is private. License for my code: Apache 2.0.
 | Results and learnings per version/experiment | `experiments/submissions_tracker.md` |
 | Deferred work | `experiments/backlog.md` |
 | Candidate changes for the next ladder session (evidence + planned wording) | `experiments/session3_notebook.md` |
+| Analysis reports (failure modes, plans for review) | `experiments/reports/*.md` |
 | Task sets (ids only) | `experiments/task_sets/*.txt` |
 | Failure-mode codebook (labels, fact checks) | `src/llm_judge/codebook.py` |
 | Judge seed labels (hand-checked) | `experiments/judge_results/seed_labels.jsonl` |
