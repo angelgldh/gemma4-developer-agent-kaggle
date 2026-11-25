@@ -44,5 +44,6 @@ Dropped: v8t2 (thinking 2048: two 60+ call `edit_file` loops, slower), v8o (outp
 | C11 (K1 addition) | include empty / unset / boundary values in the case list | edge-value semantics | rich_3675 (empty TTY_COMPATIBLE) |
 | C12 (K8) | time check on dev24 under the 8-minute cap before any submission; v8 family projects 10.2-10.9 h on probe8 | 12 h limit | v4a timed out at 10.7 h; v8s pending |
 | T1 | session 3 task set: 13 never + 5 sometimes solved + 4 controls + 8 never-run public tasks (fixed seed) | overfitting to design tasks | 92 public tasks never run on 31B |
+
 Grouping for session 3: s3a = stack (v8r2b + v8v + v8r5); s3b = s3a + correctness block (C1, C2, C8, C9, C10,
 C11); s3c = s3a + compaction block (C3, C4, C6, C7), only if quota remains.
