@@ -442,3 +442,19 @@ from text only (tool results dropped). Detected as a prompt-token drop after a t
 - Grading: Docker and the notebook disagree on httpx_3672 in every bundle (Docker: solved): check before trusting.
 - Judge bug found: judging `<run>/regraded` sees no trace or patch (garbage labels); judge_traces now refuses it.
 - Next (needs approval): session 3 = stack v8r2b + v8v + v8r5 (+ re-read before edit), probe8 + issue_examples14.
+
+### Session 2 deep dive: why v8r2b, v8v and v8r5 fail (14 failed task runs, read call by call + hidden test output)
+| Cause | Cases | What happened |
+|---|---|---|
+| Hidden test wants what the issue never says | 3: rich_3535 (x2), fastapi_14479 | box-drawing chars in the fast path; merged PR reworded the message the issue quotes |
+| Under-scoped fix, submitted early with budget left | 5: fastapi_14448 (x2), fastapi_14986 (x2), rich_3052 | verified only with its own repro, which encodes its own reading: tested internal predicates instead of the endpoint path (14448, misses the gen / async-gen cases), escaped quotes in URLs instead of `<`/`>` in configs (14986), accepted any case but returned the user's text instead of the canonical choice (3052). Each ended 1-4 hidden tests short |
+| Over-broad fix | 3: fastapi_15763 (x2), requests_7328 v8r2b | deleted a validation check instead of narrowing it; did the "ideally ... breaking change" the issue rules out (and changed `>=` to `>`) |
+| Too big for 40 calls | 2: rich_4070 (x2) | 30-hunk multi-file refactor; v8r2b submitted an IndentationError (no syntax check), v8v removed imports without re-adding them (NameError) |
+| Debugging loop across compactions | 1: fastapi_14616 | re-walked the same 3-file chain after each of 3 compactions; one `is` vs `isinstance` from the fix |
+- Submitting early is the main failure: in v8r2b, 4 of 6 failures stopped at 13-24 calls, sure they were done.
+- Compaction, seen in the traces: the summary comes back as a user message ("I saw it in the 'Key Findings'
+  provided by the user", 14616); after compaction the model re-walks known chains (14616), pages through a huge
+  docstring for 15 calls (15763), or its edits stop matching (rich_4070).
+- Time sinks: one 240 s command timeout (own repro with an infinite loop, 14448: a third of the task); single
+  turns of 80-120 s (3-4k thinking tokens); after the fix passed, 28 more calls of wandering (15763 v8r2b).
+- v8r5's solves are short: 8 of 11 solved within 22 calls, 5 of 11 before any compaction.
