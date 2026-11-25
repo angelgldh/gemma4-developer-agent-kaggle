@@ -177,3 +177,12 @@ def test_seed_agreement(tmp_path, tasks_file, fake_claude):
     assert res["n"] == 2 and res["primary_agreement"] == 0.5 and res["fixable_agreement"] == 0.5
     assert res["disagreements"][0]["task_id"] == "pkg_2"
     assert "50%" in SeedEval(seed).render()
+
+
+@pytest.mark.parametrize("name", ["regraded", "regraded_at_8"])
+def test_refuses_a_regraded_folder(tmp_path, tasks_file, name):
+    """A regraded/ folder holds only grades (no trace, patch or run_info): judge the run folder, which reads them."""
+    run = tmp_path / "run" / name
+    run.mkdir(parents=True)
+    with pytest.raises(ValueError, match="run folder"):
+        DossierBuilder(run, {})

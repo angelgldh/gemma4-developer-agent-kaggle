@@ -121,6 +121,9 @@ class DossierBuilder:
     """Everything the judge sees about one task of one run."""
 
     def __init__(self, run: Path, tasks: dict[str, dict]) -> None:
+        name = Path(run).name
+        if name == UC.REGRADED_DIR_NAME or name.startswith(UC.REGRADED_AT_GLOB.rstrip("*")):
+            raise ValueError(f"{run} holds only grades: judge its run folder ({Path(run).parent}), which reads them")
         self.analysis = RunAnalysis(run)
         self.layout = RunLayout.of(run)
         self.run = self.layout.run

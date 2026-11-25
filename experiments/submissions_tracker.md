@@ -418,3 +418,27 @@ from text only (tool results dropped). Detected as a prompt-token drop after a t
   fixes (re-read the exact lines right before an edit, small outputs to delay it); do not expect a large solve gain.
   New `--ladder` rows: tasks that compacted, mean first compaction call, compacted tasks with an edit before it,
   lost re-reads per task.
+
+### Session 2 results (Kaggle 31B, Docker re-grade incl. minutes 4/6/8/10; leak audits clean; judge on run folders)
+| | v8 (s1) | v8r2b | v8t2 | v8v | v8o | v7a (old run) | v8r5 |
+|---|---|---|---|---|---|---|---|
+| tasks | probe8 | probe8 | probe8 | probe8 | probe8 | issue_examples14 | issue_examples14 |
+| solved | 3/8 | 2/8 | 2/8 | 3/8 | 3/8 | 9/14 | **11/14** |
+| by minute 4 | 2/8 | 2/8 | 2/8 | 3/8 | 2/8 | - | 11/14 |
+| sec/task | 316 | 335 | 377 | 354 | 308 | 238 | 223 |
+| wasted call share | 0.10 | 0.04 | 0.45 | 0.17 | 0.15 | 0.24 | 0.10 |
+- probe8 solves the same 2-3 tasks in every bundle (httpx_3672, rich_3905, +requests_7328); the judge labels the
+  rest understand_misread_spec / fix_incomplete in every bundle: hygiene rungs cannot move them.
+- **v8r2b keep** (base): 0 repeat submits, 0 malformed, 0 stray files, 5/8 tested after the last edit; -1 solve
+  (requests_7328) within the guard.
+- **v8t2 drop**: two edit_file loops (61 and 65 calls missing old_string; malformed calls do not count against the
+  40-call cap, they only burn time), slower.
+- **v8v keep**: only rung with 3/8 by minute 4; 3 syntax checks, 2 tasks saw failing tests; one 29-call submit loop
+  (the fast-exit bug v8r2b fixes, so stack them).
+- **v8o drop for now**: output -10% only, first compaction 15.0 -> 15.4; one 25-call edit_file loop.
+- **v8r5 keep (strongest lead)**: 11/14 vs v7a 9/14 (all of v7a's + fastapi_14297, fastapi_5077), all by minute 4;
+  14/14 ran a /tmp repro before the edit and tested after it; compaction 9/14 vs 13/14. Weak comparison
+  (different bundle, earlier session, task set chosen for runnable issue examples).
+- Grading: Docker and the notebook disagree on httpx_3672 in every bundle (Docker: solved): check before trusting.
+- Judge bug found: judging `<run>/regraded` sees no trace or patch (garbage labels); judge_traces now refuses it.
+- Next (needs approval): session 3 = stack v8r2b + v8v + v8r5 (+ re-read before edit), probe8 + issue_examples14.
