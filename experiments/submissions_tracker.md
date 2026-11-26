@@ -496,3 +496,20 @@ Design: `experiments/reports/Session 3 implementation design.md` (ยง7 bundles, ย
   (exit 5) -> now runs its closest test; verify with no test -> the changed file's closest test; the clock started at
   the first fixloop call -> now at the harness's _swegemma_baseline commit; E4B twice put a repo file in `file_path`
   -> one prompt line ("file_path is always scripts/fixloop.py").
+- L1b (local E4B, mechanics only; 16 runs: s3r1c / s3r1 / s3r2 / s3r3 on requests_7433, rich_3894, fastapi_14297,
+  fastapi_12942, docker; run after the L2 push, so nothing here changed the L2 bundles). requests_7433 solved by all
+  four, the rest by none (E4B, no claim about 31B).
+  - Works: NEXT lines were obeyed in 5 of 6 cases on s3r2 (submit after a pass, repair 1 and 2, stop repairing);
+    the clock started from the baseline commit; NEW vs PRE-EXISTING split shown correctly (rich: 7 NEW).
+  - Argument mistakes: s3r3 sent nested lists (`[["start", "x"]]`) 5 times and a bare path twice; s3r2 put a repo
+    file in `file_path` twice despite the prompt line, and once dropped the subcommand. Every one got only the
+    usage line, so the model gave up on the script. E4B never called `repro`; the s3r3 contract was never written.
+  - Script bugs (affect 31B too): `closest_test` accepts any .py under tests/ (picked
+    `tests/test_pydantic_v1_v2_multifile/modelsv2.py` -> exit 5); verify with a test file that does not exist
+    runs it anyway (exit 4) instead of the closest test; `start <path>` greps the path text (0 hits).
+  - The s3r1c template ran once (rich: none), and then E4B lost most calls to `edit_file` old_string misses
+    (up to 5 per task), as in session 2.
+  - Session 4 fixes (after L2, on the kept rungs only): closest_test only on test_*.py / *_test.py; a missing test
+    file falls back to the closest test; tolerate a list-in-a-list, a space-joined string and a missing subcommand
+    (a path means `start`, the default otherwise `verify`); the usage line prints one exact example call;
+    `start <path>` searches by file. Each fix gets a unit test first.
