@@ -41,3 +41,9 @@ script (e.g. OOD-45 source); focused reviews (fidelity, leakage) instead of "rev
 - [ ] **OOD-45 is near the 31B ceiling.** v2 31B resolves 28/31 calibrated OOD-45 tasks (Kaggle grading) vs 0.15 on
   the leaderboard; it can catch regressions but barely separates variants at 31B. Look for a harder held-out cut
   (bare-title statements, like the public set) before relying on it for 31B decisions.
+
+- Ladder notebook: health-check the model server between task runs and restart it when it stops answering (session 3
+  lost 7 of 40 task runs to a hang, each burning the 15-minute ceiling).
+- Skill-script interface (if scripts return): strip quotes inside the script, accept a missing or wrong subcommand,
+  grep each word of a phrase; show the call as a copy-ready line without quoted placeholders. 31B quoted every
+  argument on its first call in session 3.

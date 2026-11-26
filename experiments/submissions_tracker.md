@@ -525,3 +525,14 @@ Design: `experiments/reports/Session 3 implementation design.md` (ยง7 bundles, ย
     rule should restore the best passing state when the current one is worse.
   - Analysis fix: `pytest_calls` / `pytest_exits_seen` now count fixloop verify (its own VERIFY line only), so judge
     facts no longer say "no test run" for script bundles (removed the s3r1 fastapi_12942 conflict).
+- L2 (Kaggle 31B, s3mix8, ladder notebook v3; re-graded in Docker incl. minutes 4-15; leak audits clean; judge on
+  every bundle). Full report: `experiments/reports/Session 3 ladder results.md`.
+  - 7 of 40 task runs lost to a model-server hang (zero calls, 15-min ceiling): fastapi_14616 for s3r1-s3r3 and
+    rich_3052 for all. On the 6 common tasks: s3r0 3, s3r1c 2, s3r1 3, s3r2 4, s3r3 3 solved; each bundle solves a
+    different subset (variance > rung effect).
+  - Pass bars: s3r0 pass; s3r1c, s3r1, s3r2, s3r3 fail. Cause for the script rungs: 31B quoted every argument on the
+    first call (`'"start"'`, `'"scripts/fixloop.py"'`) in all 10 task runs that called the script, then dropped it;
+    verify ran in 2 tasks, the contract was written in 1.
+  - Worked: the s3r1c cases template is used (5 of 7 tasks); with an expected value it showed the bug and both such
+    tasks were solved. Empty errors gone. Localization fine (gold file read first in 6-7 of 7).
+  - Decision: keep s3r0; drop s3r1-s3r3 as built; no submission from session 3 (v8 score pending).
