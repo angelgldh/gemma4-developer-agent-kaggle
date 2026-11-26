@@ -90,3 +90,28 @@ emitting well-formed tool arguments. (3) is a cheap, checkable LoRA target: ever
 No session 3 bundle has evidence of beating the submitted v8 (v8r5s, 5-minute cap, score pending). Recommendation:
 **do not submit a session 3 bundle now**; wait for the v8 score. L3 (timing on dev24) is only worth running for a
 candidate that differs from v8 in a way these runs support (s3r0 + mandatory-expectation cases).
+
+## Mechanism deep dive (trace by trace, 33 task runs)
+- **s3r2's 4 solves do not come from the clock or NEXT**: its script calls failed on 3 of 4 tasks, and NEXT appeared
+  once (requests_7328: "search again with a shorter name", followed by a better grep). fastapi_14459 was solved with
+  the only edit at call 39 of 40.
+- **NEXT lines are followed when they appear** (5 of 5 in s3r2/s3r3: re-grep, read the named file, submit). One was
+  harmful: the closest test was `tests/utils.py` (a helper; `inline_snapshot` missing), verify got exit 2, and the
+  "could not run counts as pass" rule said submit (fastapi_5077 s3r3; solved anyway).
+- **`start` with a dotted name or a phrase finds nothing** (`Session.send`, "None return type"): grep -F on the whole
+  string. When it got a plain function name it found the right file, and the HISTORY list was shown, but no
+  `git show` followed.
+- **Expected values decide whether a repro helps.** Repros that print values ("Success!", JSON dumps) were rewritten
+  4-12 times before the first edit (fastapi_14459, fastapi_5077, requests_7328). Cases with an expected value printed
+  FAIL and were followed by the edit that turned them to PASS (fastapi_9425 in s3r1c and s3r2, fastapi_14616 s3r1c).
+  31B also misuses `/tmp/cases.py` as a free-form script (its own "PASS" prints) when the template is not enforced.
+- **The heredoc edit pattern works on 31B**: about 65 successful edits against 4 assert failures (E4B, which used
+  `edit_file`, lost up to 5 calls per task to old_string misses).
+- **The notes file is never read back** after a compaction (0 `cat /tmp/notes.md` in 67 compactions); the model
+  re-reads files instead (4-5 lost re-reads per task).
+- **The before/after `git stash` command is never used**, and pytest runs in 2-3 of 6 tasks per bundle.
+- **Verify pushed 31B to write a test file in tests/** (s3r1 fastapi_5077, deleted before submit) because it wants a
+  test path; its NEW / PRE-EXISTING split misread that untracked file as pre-existing (git stash keeps untracked
+  files).
+- **The "edit by call 12" rule is ignored**: first successful edit at calls 13-41 on every task but rich_4070.
+- rich_4070 (multi-file import refactor) is unsolved everywhere and says little about mechanisms.
