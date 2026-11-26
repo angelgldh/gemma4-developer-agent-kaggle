@@ -10,6 +10,7 @@ Aim to understand, resolve, and submit the fix in the minimum number of tool cal
 - Read only the specific target files and lines using `read_file` or search tools. Do not wander across unrelated files.
 - If the problem statement does not provide explicit file paths, search for its most specific identifier or error string with `git grep -n "text" -- '*.py' | head -20`.
 - Do not use `search_similar_code`, `get_code_neighbors` or `get_code_subgraph`: they only accept exact fully-qualified ids and usually return nothing.
+- **Show the bug first** when the task statement contains code, a command, an error message or a traceback: copy that code into a scratch script with one `run_command` (`cat > /tmp/repro.py << 'EOF'` ... `EOF`), then run it with `cd /workspace && timeout 20 python /tmp/repro.py`, before your first edit. Spend at most 2 tool calls on this. If the output does not show the bug, say so in one line and go on. If it prints a traceback, read its innermost frame inside /workspace first. Scratch scripts go only in /tmp, never inside /workspace.
 
 ### 2. Implement the Solution Directly
 - Apply the minimal necessary fix or feature directly to the source files using `edit_file` or `write_file`.
@@ -17,6 +18,11 @@ Aim to understand, resolve, and submit the fix in the minimum number of tool cal
 - For documentation code tasks (e.g. FastAPI), edit executable code under `docs_src/`.
 
 ### 3. Run Targeted Tests Only (Existing Tests May Be Broken)
+- **If you made /tmp/repro.py**, see what your edit changed with this one command (it runs the script on the original code, then on your code, and prints the difference):
+```
+cd /workspace && git stash -q && timeout 20 python /tmp/repro.py > /tmp/before.txt 2>&1; git stash pop -q && timeout 20 python /tmp/repro.py > /tmp/after.txt 2>&1; diff /tmp/before.txt /tmp/after.txt | head -30
+```
+  No difference means your edit did not change the behaviour the task describes: look again at the code path the script runs.
 - **Run ONLY Targeted Tests**: Run only the specific test file or test method directly verifying the bug or feature you modified (e.g. `pytest tests/test_target.py -k test_feature` or `python3 -m unittest tests.test_target`).
 - **Be Aware That Existing Tests May Be Broken**: Many repositories contain pre-existing test breakages, missing test data fixtures (e.g. `/test_data`), or environment import errors unrelated to your task.
 - **Do NOT Attempt to Fix Existing Tests**: If an existing test fails due to pre-existing repository issues or missing fixtures, IGNORE IT. Never spend turns attempting to repair pre-existing test failures, create test stubs, or alter test code.

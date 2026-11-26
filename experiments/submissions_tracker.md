@@ -389,7 +389,9 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 
 ### Submission v7 = variant v8s (2026-11-24, ref 58838424)
 - v8 with `max_time_minutes` 8 (was the 30-min ladder ceiling); prompt, tools and 40 calls unchanged; time not told.
-  Replaces v6 in submission/. Submit notebook version 7; zip checked identical to submission/. Score: pending.
+  Replaces v6 in submission/. Submit notebook version 7; zip checked identical to submission/.
+- **Result: timed out on the scorer (COMPLETE, no score), like v4 and v6.** probe8 ran 307-328 s/task at the 8 min
+  cap; the scored runs were v3b 252 s and v4c 262 s per task incl. setup. Best real score is still v2 (0.15).
 
 ### Session 2 (pushed 2026-11-24, ladder notebook v2, commit 685561f): running
 - Bundles (pass bars in each NOTES.md; design from reports/Prompting tricks for Gemma agent.md):
@@ -458,3 +460,31 @@ from text only (tool results dropped). Detected as a prompt-token drop after a t
 - Time sinks: one 240 s command timeout (own repro with an infinite loop, 14448: a third of the task); single
   turns of 80-120 s (3-4k thinking tokens); after the fix passed, 28 more calls of wandering (15763 v8r2b).
 - v8r5's solves are short: 8 of 11 solved within 22 calls, 5 of 11 before any compaction.
+
+### Submission v8 = variant v8r5s (2026-11-25)
+- v8r5 with `max_time_minutes` 5 (was the 30-min ladder ceiling); prompt, tools, 40 calls and sampling unchanged.
+  Replaces v8s in submission/.
+- Why: in session 2 every solve of v8r2b, v8v and v8r5 had landed by minute 4.
+- Time projection for 120 tasks (session 2 durations capped at 5 min): 6.3 h (v8r5's tasks) to 8.6-9.1 h
+  (probe8-like tasks).
+  - Scored, projected the same way: v3b 8.4 h, v4c 8.7 h.
+  - Timed out: v8s 10.2-10.9 h, v4a 10.7 h.
+  - Moderate timeout risk, accepted by the user over 4 min (7.3 h at most).
+- Score: pending.
+
+## Ladder session 3 (built 2026-11-25): bookkeeping in scripts
+Design: `experiments/reports/Session 3 implementation design.md` (§7 bundles, §5 test levels); plan approved
+2026-11-25 including the Kaggle runs L2 (now) and L3 + a teacher-yield check (after the quota refresh), not a submission.
+- Bundles (one change each, single LlmAgent, tools run_command / read_file / edit_file / submit_patch, 40 calls,
+  15-min ladder ceiling): `s3r0` stacked prompt (v8r2b + v8v + v8r5 + re-read before edit), `s3r1c` cases template +
+  extended verify + notes as copy-paste commands, `s3r1` the same logic as the `fix-loop` skill script (`fixloop.py`
+  start / repro / verify), `s3r2` + clock and computed NEXT lines, `s3r3` + contract, examples E1-E3 and playbook lines.
+- Task set `s3mix8` (T1-style, fixed seed): 3 sometimes solved, 3 never run on 31B, 2 never solved; httpx_3672
+  excluded (Kaggle and local grades disagree).
+- L0 (unit, synthetic): fixloop spec 61 tests (CASE lines incl. empty messages, before/after, NEW vs PRE-EXISTING,
+  every NEXT rule on a fake clock, output < 5,000 chars, copies differ only in flags); s3r0 / s3r1c commands pinned;
+  new analyze_run measures (fixloop calls, CASE FAIL before edit, empty errors, NEXT obeyed, seconds after the first
+  pass, gold-file step measures) and judge facts. Found by tests: an `input()` prompt hid the next CASE marker; a
+  builtin's exception pointed at our runner. Found by reading the harness: the subprocess sandbox (Kaggle ladder)
+  rewrites "/tmp" only in command text, so fixloop reads TEST_TMPDIR / TMPDIR (docker scorer: TEST_TMPDIR=/tmp).
+- L1 (local E4B, mechanics only): running.

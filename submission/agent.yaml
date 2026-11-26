@@ -1,4 +1,4 @@
-name: swe_agent_v8
+name: swe_agent_v8r5s
 model: gemma-4-31b-it-qat-w4a16-ct
 instruction: !include prompts/system.md
 tools:
