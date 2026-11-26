@@ -210,6 +210,12 @@ class DossierBuilder:
             "tmp_checks": tr.tmp_checks if tr else 0,
             "checks_after_first_edit": self.checks_after_first_edit(tr),
             "text_turns": tr.text_turns if tr else 0,
+            "fixloop_calls": dict(tr.fixloop_counts) if tr else {},
+            "case_fail_before_edit": bool(tr and tr.case_fail_before_edit),
+            "empty_error_outputs": tr.empty_error_outputs if tr else 0,
+            "next_lines": [{"call": i + 1, "next": short(text, C.NEXT_FACT_CHARS), "obeyed": ok}
+                           for i, text, ok in tr.next_lines] if tr else [],
+            "seconds_after_first_pass": tr.seconds_after_first_pass if tr else None,
             "agent_files": agent,
             "reference_files": ref,
             "missed_files": sorted(set(ref) - set(agent)),

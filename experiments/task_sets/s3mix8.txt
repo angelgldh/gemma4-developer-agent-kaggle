@@ -1,0 +1,11 @@
+# s3mix8: 8 calibrated public tasks, stratified by repo x difficulty
+# source: calibration 'full_v1', seed 0, min statement chars 150, buckets sometimes:3,never_run:3,never_solved:2 from 18 re-graded runs
+# httpx_3672 excluded: Kaggle and local re-grade disagree on it (open flaky-validation issue).
+fastapi_5077  # fastapi/fastapi easy sometimes
+rich_4070  # Textualize/rich hard sometimes
+requests_7328  # psf/requests easy sometimes
+fastapi_9425  # fastapi/fastapi easy never_run
+fastapi_14962  # fastapi/fastapi medium never_run
+fastapi_14459  # fastapi/fastapi hard never_run
+fastapi_14616  # fastapi/fastapi medium never_solved
+rich_3052  # Textualize/rich medium never_solved

@@ -27,6 +27,7 @@ def test_local_dossier_has_statement_facts_timeline_and_test_output(tmp_path, ta
     assert d.facts["pytest_calls"] == 1 and d.facts["saw_failing_tests"] is True and d.facts["submitted"] is True
     assert d.facts["resolved"] is False and d.facts["missed_files"] == [] and d.facts["extra_files"] == []
     assert d.facts["skills_loaded"] == [] and d.facts["graph_calls"] == 0 and d.facts["first_edit_seconds"] == 9
+    assert d.facts["fixloop_calls"] == {} and d.facts["next_lines"] == [] and d.facts["case_fail_before_edit"] is False
 
 
 def test_kaggle_dossier_prefers_the_local_regrade(tmp_path, tasks_file):

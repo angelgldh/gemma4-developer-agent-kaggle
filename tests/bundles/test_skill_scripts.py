@@ -22,7 +22,7 @@ from common.constants import REPO_ROOT, SUBMISSION_DIR
 BUNDLES = [SUBMISSION_DIR, *sorted((REPO_ROOT / "experiments" / "variants").glob("*/"))]
 SCRIPTS = sorted(p for b in BUNDLES for p in b.glob("skills/*/scripts/*.py"))
 TESTED = {"outline_file.py", "find_related_tests.py", "check_patch.py", "repro_gate.py", "p2p_baseline.py",
-          "candidates.py", "issue_probe.py"}
+          "candidates.py", "issue_probe.py", "fixloop.py"}
 FLAT_ARG_BUNDLES = ("v7a", "v7")      # bundles whose scripts take --name value (args as an object of plain strings)
 
 

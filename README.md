@@ -134,6 +134,9 @@ bash src/check.sh                                              # before every co
 PY=data/local_eval/venv/bin/python
 $PY src/local_eval/calibrate.py --tasks all --name full        # grading only: reference must pass, no-op must fail
 $PY src/local_eval/make_task_set.py --n 24 --include experiments/task_sets/dev12.txt --out experiments/task_sets/dev24.txt
+$PY src/local_eval/make_task_set.py --out experiments/task_sets/s3mix8.txt --exclude httpx_3672 \
+    --history data/runs/*/regraded/summary.csv data/runs/*/runs/*/regraded/summary.csv \
+    --buckets sometimes:3,never_run:3,never_solved:2         # by past 31B results (overfitting guard)
 $PY src/local_eval/run_local.py --bundle submission \
     --model-alias gemma-4-e4b-it-qat-w4a16-ct --tasks experiments/task_sets/dev12.txt --run-name exp_A
 $PY src/local_eval/grade_patches.py data/runs/<kaggle_debug_run>  # re-grade Kaggle patches in the calibrated sandbox
@@ -272,6 +275,7 @@ for b in v8 v8r1 v8r1wf v8r2; do r=data/runs/ladder_s1/runs/$b
   $PY src/local_eval/grade_patches.py $r --source public --at-minutes 4,6,8,10  # solved vs time cap
   python src/llm_judge/judge_traces.py $r; done
 python src/utils/analyze_run.py --ladder data/runs/ladder_s1/runs/{v8,v8r1,v8r2}/regraded   # one column per rung
+python src/utils/build_ladder.py --session s3 --bundles s3r0:s3mix8 s3r1c:s3mix8 s3r1:s3mix8 s3r2:s3mix8 s3r3:s3mix8   # session 3 (fixloop skill)
 python src/utils/analyze_run.py --compaction data/runs/v4{a,b,c}_31b_dev24/regraded   # pooled: who compacts, when, solves and errors before/after
 ```
 

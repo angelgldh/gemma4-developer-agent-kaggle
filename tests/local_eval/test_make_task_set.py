@@ -57,3 +57,41 @@ def test_include_must_be_eligible() -> None:
     t = tasks()
     with pytest.raises(ValueError, match="not eligible"):
         TaskSetBuilder(t, set(t) - {"a_1"}, include=["a_1"]).pick(3)
+
+
+# ---- --history buckets (ladder session 3: s3mix8) -------------------------------------------------------------------
+def summary_csv(tmp_path, name: str, rows: dict[str, bool]):
+    f = tmp_path / f"{name}.csv"
+    f.write_text("instance_id,repo,resolved\n" + "".join(f"{t},r,{v}\n" for t, v in rows.items()))
+    return f
+
+
+def test_history_buckets_from_regraded_runs(tmp_path) -> None:
+    from local_eval.make_task_set import History
+    h = History([summary_csv(tmp_path, "r1", {"a_0": True, "a_1": False, "a_2": True}),
+                 summary_csv(tmp_path, "r2", {"a_0": True, "a_1": False, "a_2": False})])
+    assert [h.bucket(t) for t in ("a_0", "a_1", "a_2", "a_3")] == ["always", "never_solved", "sometimes", "never_run"]
+
+
+def test_pick_by_history_fills_each_bucket_quota(tmp_path) -> None:
+    from local_eval.make_task_set import History, parse_buckets
+    t = tasks()
+    hist = History([summary_csv(tmp_path, "r", {"a_0": True, "a_1": False, "a_2": False, "b_0": True,
+                                                  "b_1": False, "b_2": True}),
+                    summary_csv(tmp_path, "s", {"a_0": False, "b_0": False, "b_2": False})])
+    b = TaskSetBuilder(t, set(t), seed=0)
+    picked = b.pick_by_history(hist, parse_buckets("sometimes:2,never_run:3,never_solved:1"))
+    assert [hist.bucket(x) for x in picked] == ["sometimes"] * 2 + ["never_run"] * 3 + ["never_solved"]
+    assert len(set(picked)) == 6
+    assert picked == TaskSetBuilder(t, set(t), seed=0).pick_by_history(hist, parse_buckets(
+        "sometimes:2,never_run:3,never_solved:1"))                                 # fixed seed
+
+
+def test_pick_by_history_refuses_a_too_small_bucket_and_bad_specs(tmp_path) -> None:
+    from local_eval.make_task_set import History, parse_buckets
+    t = tasks()
+    hist = History([summary_csv(tmp_path, "r", {"a_0": True})])
+    with pytest.raises(ValueError, match="bucket 'always' has 1"):
+        TaskSetBuilder(t, set(t)).pick_by_history(hist, {"always": 2})
+    with pytest.raises(ValueError, match="bad bucket"):
+        parse_buckets("often:2")

@@ -89,6 +89,17 @@ PYTEST_COULD_NOT_RUN_EXITS = frozenset({2, 3, 4, 5})   # interrupted / internal 
 BEFORE_AFTER_PATTERN = r"git stash.*diff"           # one command: run the repro on the original and the patched code
 LONG_TURN_TOKENS = 1500                             # completion tokens of one reply ("fatal long turns", Zavdi)
 NEW_FILE_PATTERN = r"^new file mode"
+# ---- session 3 measures (fixloop script / s3r1c commands, NEXT lines, step level for LoRA) ------------------------
+FIXLOOP_SCRIPT = "fixloop.py"
+FIXLOOP_SUBCOMMANDS = ("start", "repro", "verify")
+CASES_RUN_PATTERN = r"python3?\s+/tmp/cases\.py"        # s3r1c: running the cases (not writing them)
+CASE_LINE_PATTERN = r"CASE ([^\n:]+): [^\n]*?-> (PASS|FAIL|SHOWN)\s*$"   # last verdict on the line (now, after before)
+EMPTY_ERROR_PATTERN = r"(?im)(?:failed|error|exception)[^\n:]{0,3}: ?$"   # "Failed: " with nothing after it
+HARNESS_OUTPUT_CUT = 5000                                # run_command keeps the first 5,000 chars of stdout / stderr
+NEXT_LINE_PATTERN = r"(?m)^NEXT: (.+)$"
+PASS_PATTERN = r"PYTEST_EXIT=0|\(0 NEW, \d+ PRE-EXISTING\)"   # a verify that passed (or only pre-existing failures)
+NEXT_OBEY_WINDOW = 3                                     # calls after a NEXT line in which the asked action must show
+GOLD_FILE_PATTERN = r"^\+\+\+ b/(\S+)"
 # ---- compaction: a file read again after compaction dropped the first read -----------------------------------------
 SHELL_READ_PATTERN = r"""^\s*(?:cd \S+\s*&&\s*)?(?:cat|head|tail|nl|sed -n)\s+(?:[-\w,'"]+\s+)*([\w./-]+\.\w+)"""
 DEFAULT_CALL_CAP = 28                                    # used when a run has no run_info.json eval_section

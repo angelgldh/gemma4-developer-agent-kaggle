@@ -467,3 +467,76 @@ def test_compaction_on_the_final_reply_has_no_call_after_it(tmp_path: Path) -> N
     assert t.compactions == 1 and t.first_compaction_call is None
     assert "| mean first compaction call | - |" in RunAnalysis.compaction_report([run])
     assert RunAnalysis(run).behaviour(["t1"])["mean first compaction call"] == 0
+
+
+# ---- session 3: fixloop script, s3r1c commands, NEXT lines, step level ---------------------------------------------
+def fl(t: float, args: list, stdout: str) -> dict:
+    return step(t, "run_skill_script", {"skill_name": "fix-loop", "file_path": "scripts/fixloop.py", "args": args},
+                obs={"stdout": stdout, "stderr": ""})
+
+
+S3_EDIT = ("python - <<'EOF'\nfrom pathlib import Path\np = Path(\"pkg/a.py\"); s = p.read_text()\n"
+           "p.write_text(s.replace('x', 'y'))\nEOF")
+S3_STEPS = [
+    fl(5, ["start", "parse"], "START 'parse': 1 source hits\nCLOSEST TEST: tests/test_a.py\nNEXT: read pkg/a.py around line 3"),
+    step(8, "read_file", {"filepath": "pkg/a.py", "start_line": 1, "end_line": 40}),
+    step(10, "run_command", {"command": "cat > /tmp/cases.py << 'EOF'\ncase('e', lambda: f(''), 0)\nEOF"}),
+    fl(12, ["repro"], "REPRO on the current code: 0/1 PASS, 1 FAIL\nCASE e: expected 0, got ValueError('') at pkg/a.py:3"
+                      " -> FAIL\nNEXT: the bug is shown: make the minimal edit so the FAIL cases pass, then run verify"),
+    step(20, "run_command", {"command": S3_EDIT}, obs={"status": "ok", "exit_code": 0, "stdout": "edited"}),
+    fl(30, ["verify", "tests/test_a.py"], "VERIFY #1: SYNTAX ok, CASES 1/1 PASS, PYTEST_EXIT=1 (failures) (1 NEW, 0 "
+       "PRE-EXISTING)\nCASE e: expected 0 | before ValueError('') -> FAIL | now 0 -> PASS\nNEXT: fix the NEW failure"
+       " shown above (narrow the change, never delete a check), then run verify again (repair 1 of 2)"),
+    step(35, "run_command", {"command": S3_EDIT}, obs={"status": "ok", "exit_code": 0, "stdout": "edited"}),
+    fl(40, ["verify"], "VERIFY #2: SYNTAX ok, CASES 1/1 PASS, PYTEST_EXIT=1 (failures) (0 NEW, 2 PRE-EXISTING)\n"
+       "NEXT: run git status --short, remove scratch files you created in /workspace, call submit_patch, reply Done"),
+    step(50, "run_command", {"command": "python /tmp/x.py"}, obs={"status": "ok", "stdout": "Failed: \nmore"}),
+    step(60, "submit_patch", {}),
+    step(61, msg="Done", event="final"),
+]
+
+
+def test_session3_trace_measures(tmp_path: Path) -> None:
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", S3_STEPS))
+    assert t.fixloop_counts == {"start": 1, "repro": 1, "verify": 2}
+    assert t.case_fail_before_edit                                 # the repro's FAIL came before the edit
+    assert [v for _, _, v in t.case_verdicts] == ["FAIL", "PASS"]   # "now" verdict, not the "before" one
+    assert t.empty_error_outputs == 1
+    assert [ok for _, _, ok in t.next_lines] == [True, True, True, True]    # submit within NEXT_OBEY_WINDOW calls
+    assert t.seconds_after_first_pass == 21.0                     # from verify #2 (only pre-existing) to the end
+    assert t.repaired_after_failure
+    assert t.tested_after_last_edit and t.syntax_checks == 2
+    assert t.gold_steps(["pkg/a.py"]) == {"read a gold file before the first edit": True,
+                                          "first edit in a gold file": True}
+    assert t.gold_steps(["pkg/b.py"])["first edit in a gold file"] is False
+
+
+def test_session3_s3r1c_case_lines_and_no_fixloop(tmp_path: Path) -> None:
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", [
+        step(5, "run_command", {"command": "cat > /tmp/cases.py << 'EOF'\nx\nEOF\ncd /workspace && timeout 20 python "
+                                           "/tmp/cases.py 2>&1 | tail -n 40"},
+             obs={"status": "ok", "stdout": "CASE none: expected 1, got ValueError('') at /workspace/a.py:3 -> FAIL"}),
+        step(9, "run_command", {"command": S3_EDIT}, obs={"status": "ok", "exit_code": 0}),
+        step(10, "submit_patch", {})]))
+    assert t.case_fail_before_edit and t.fixloop == [] and t.next_lines == []
+
+
+def test_behaviour_reports_session3_rows(tmp_path: Path) -> None:
+    run = _run(tmp_path / "s3r2", [{"instance_id": "t1", "resolved": "True", "tool_calls": "9", "duration_seconds": "61"}])
+    write_trace(run / "results" / "traces" / "trace_t1.json", S3_STEPS)
+    tasks = tmp_path / "tasks.jsonl"
+    tasks.write_text(json.dumps({"instance_id": "t1", "patch": "--- a/pkg/a.py\n+++ b/pkg/a.py\n@@ -1 +1 @@\n-x\n+y\n"}))
+    beh = RunAnalysis(run, tasks_file=tasks).behaviour(["t1"])
+    assert beh["tasks that ran fixloop verify"] == 1 and beh["fixloop calls per task"] == 4.0
+    assert beh["tasks with a CASE FAIL before the first edit"] == 1
+    assert beh["NEXT lines shown per task"] == 4.0 and beh["NEXT obeyed share"] == 1.0
+    assert beh["mean seconds after the first passing verify"] == 21.0 and beh["mean agent seconds"] == 61.0
+    assert beh["tasks: first edit in a gold file"] == 1 and beh["tasks repaired after a failing verify"] == 1
+
+
+def test_next_not_obeyed_when_the_asked_action_never_comes(tmp_path: Path) -> None:
+    reads = [step(20 + k, "read_file", {"filepath": "pkg/a.py"}) for k in range(3)]
+    t = TraceSummary.from_file(write_trace(tmp_path / "t.json", [
+        fl(5, ["verify"], "VERIFY #1: SYNTAX ok, CASES 1/1 PASS, PYTEST_EXIT=0 (pass)\nNEXT: run git status --short, "
+                          "call submit_patch, reply Done"), *reads, step(30, "submit_patch", {})]))
+    assert [ok for _, _, ok in t.next_lines] == [False]

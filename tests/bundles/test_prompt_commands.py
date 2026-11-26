@@ -80,3 +80,48 @@ def test_before_after_diff_without_an_edit_is_harmless(repo, tmp_path: Path) -> 
     run(prompt_command("v8r5", "git stash"), ws, env, tmp_path)
     status = subprocess.run(["git", "status", "--short"], cwd=ws, capture_output=True, text=True).stdout
     assert status == "" and (ws / "a.py").read_text() == "def f():\n    return 1\n"
+
+
+# ---- ladder session 3: s3r0 keeps the session 2 commands verbatim; s3r1c adds the cases template + extended verify --
+def test_s3r0_carries_the_session_2_commands_unchanged() -> None:
+    assert prompt_command("s3r0", "PYTEST_EXIT") == prompt_command("v8v", "PYTEST_EXIT")
+    assert prompt_command("s3r0", "git stash") == prompt_command("v8r5", "git stash")
+
+
+def cases_command(case_lines: str) -> str:
+    cmd = prompt_command("s3r1c", "cat > /tmp/cases.py")
+    head, _, tail = cmd.partition("# cases\n")
+    return head + "# cases\n" + case_lines + tail[tail.index("EOF"):]
+
+
+def test_s3r1c_cases_template_prints_case_lines_with_the_exception(repo, tmp_path: Path) -> None:
+    ws, env = repo
+    (ws / "a.py").write_text("def f(x=None):\n    if x is None:\n        raise ValueError('')\n    return 1\n")
+    out = run(cases_command('from a import f\ncase("none", lambda: f(), 1)\ncase("one", lambda: f(5), 1)\n'
+                            'case("raises", lambda: f(), ValueError)\n'), ws, env, tmp_path)
+    assert "CASE none: expected 1, got ValueError('') at " in out and "a.py:3 -> FAIL" in out
+    assert "CASE one: expected 1, got 1 -> PASS" in out
+    assert "CASE raises: expected <class 'ValueError'>, got ValueError('')" in out and out.count("-> PASS") == 2
+
+
+def test_s3r1c_verify_shows_the_first_traceback_and_keeps_notes(repo, tmp_path: Path) -> None:
+    ws, env = repo
+    (tmp_path / "cases.py").write_text("print('CASE x: expected 1, got 1 -> PASS')\n")
+    cmd = prompt_command("s3r1c", "PYTEST_EXIT").replace("path/to/edited.py", "a.py")
+    cmd = cmd.replace("tests/test_target.py", "tests/test_a.py")
+    out = run(cmd, ws, env, tmp_path)
+    assert "PYTEST_EXIT=1" in out and "FAILED tests/test_a.py::test_f" in out
+    assert "assert 1 == 2" in out                                              # the short traceback
+    assert "VERIFY: PYTEST_EXIT=1, 1 cases pass" in out                        # the notes line, printed back
+    (ws / "a.py").write_text("def f():\n    return 2\n")
+    out = run(cmd, ws, env, tmp_path)
+    assert "PYTEST_EXIT=0" in out and out.count("VERIFY: PYTEST_EXIT=") == 2   # notes accumulate
+    assert subprocess.run(["git", "status", "--short"], cwd=ws, capture_output=True, text=True).stdout == " M a.py\n"
+
+
+def test_s3r1c_before_after_uses_the_cases(repo, tmp_path: Path) -> None:
+    ws, env = repo
+    (tmp_path / "cases.py").write_text(f"import sys\nsys.path.insert(0, {str(ws)!r})\nfrom a import f\nprint(f())\n")
+    (ws / "a.py").write_text("def f():\n    return 2\n")
+    out = run(prompt_command("s3r1c", "git stash"), ws, env, tmp_path)
+    assert "< 1" in out and "> 2" in out

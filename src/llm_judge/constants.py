@@ -40,6 +40,7 @@ STATEMENT_CHARS = 6_000
 THOUGHT_CHARS = 700
 ARGS_CHARS = 900
 OUTPUT_CHARS = 800
+NEXT_FACT_CHARS = 120                        # each fixloop NEXT line in the facts (outputs are cut at OUTPUT_CHARS)
 TIMELINE_CHARS = 60_000                       # longer timelines keep their start and end
 AGENT_PATCH_CHARS = 8_000
 REFERENCE_PATCH_CHARS = 8_000

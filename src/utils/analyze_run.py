@@ -337,15 +337,120 @@ class TraceSummary:
 
     @property
     def tested_after_last_edit(self) -> bool:
-        """A test or scratch-check run after the last successful edit (the patch that is graded was checked)."""
+        """A test or scratch-check run (or a fixloop repro / verify) after the last successful edit."""
         if not self.successful_edits:
             return False
         last = self.successful_edits[-1]
-        return any(i > last for i in self._commands(C.CHECK_RUN_PATTERN))
+        checks = self._commands(C.CHECK_RUN_PATTERN) + [i for i, sub in self.fixloop if sub in ("repro", "verify")]
+        return any(i > last for i in checks)
 
     @property
     def syntax_checks(self) -> int:
-        return len(self._commands(C.SYNTAX_CHECK_PATTERN))
+        return len(self._commands(C.SYNTAX_CHECK_PATTERN)) + sum(sub == "verify" for _, sub in self.fixloop)
+
+    # ---- session 3: fixloop / cases / NEXT / step level ----------------------------------------------------------
+    def output_text(self, i: int) -> str:
+        r = self.results[i]
+        return f"{r.get('stdout') or ''}\n{r.get('stderr') or ''}" if r else self.calls[i]["obs"]
+
+    @cached_property
+    def fixloop(self) -> list[tuple[int, str]]:
+        """(call index, subcommand) of every fixloop.py run."""
+        out = []
+        for i, c in enumerate(self.calls):
+            if c["name"] != C.SKILL_SCRIPT_TOOL or C.FIXLOOP_SCRIPT not in str(c["args"].get("file_path", "")):
+                continue
+            args = c["args"].get("args")
+            first = args[0] if isinstance(args, list) and args else next(iter(args.values()), "") if isinstance(
+                args, dict) and args else ""
+            out.append((i, str(first) if str(first) in C.FIXLOOP_SUBCOMMANDS else "other"))
+        return out
+
+    @property
+    def fixloop_counts(self) -> Counter:
+        return Counter(sub for _, sub in self.fixloop)
+
+    @cached_property
+    def case_verdicts(self) -> list[tuple[int, str, str]]:
+        """(call index, case label, verdict) from fixloop outputs and s3r1c cases runs."""
+        runs = {i for i, sub in self.fixloop if sub in ("repro", "verify")} | set(self._commands(C.CASES_RUN_PATTERN))
+        return [(i, m.group(1), m.group(2)) for i in sorted(runs)
+                for m in re.finditer(C.CASE_LINE_PATTERN, self.output_text(i), re.M)]
+
+    @property
+    def case_fail_before_edit(self) -> bool:
+        first = self.successful_edits[0] if self.successful_edits else len(self.calls)
+        return any(i < first and v == "FAIL" for i, _, v in self.case_verdicts)
+
+    @property
+    def empty_error_outputs(self) -> int:
+        return sum(bool(re.search(C.EMPTY_ERROR_PATTERN, self.output_text(i)))
+                   for i, c in enumerate(self.calls) if c["name"] in ("run_command", C.SKILL_SCRIPT_TOOL))
+
+    @property
+    def cut_outputs(self) -> int:
+        return sum(max(len(r.get("stdout") or ""), len(r.get("stderr") or "")) >= C.HARNESS_OUTPUT_CUT
+                   for r in self.results)
+
+    def _next_obeyed(self, i: int, text: str) -> bool | None:
+        """Did one of the next NEXT_OBEY_WINDOW calls do what the NEXT line asked? None: not a checkable request."""
+        later = range(i + 1, min(len(self.calls), i + 1 + C.NEXT_OBEY_WINDOW))
+        edits = set(self.successful_edits)
+        sub = {j: s for j, s in self.fixloop}
+        if "submit_patch" in text or "stop repairing" in text:
+            return any(self.calls[j]["name"] == "submit_patch" for j in later)
+        if "fix " in text or "edit" in text or "low promise" in text:
+            return any(j in edits or self.calls[j]["name"] == "submit_patch" for j in later)
+        if "run verify" in text or "verify again" in text:
+            return any(sub.get(j) == "verify" for j in later)
+        if "run repro" in text or text.startswith("read "):
+            return any(self.calls[j]["name"] in ("read_file", "run_command") or sub.get(j) == "repro" for j in later)
+        return None
+
+    @cached_property
+    def next_lines(self) -> list[tuple[int, str, bool | None]]:
+        out = []
+        for i, _ in self.fixloop:
+            m = re.search(C.NEXT_LINE_PATTERN, self.output_text(i))
+            if m:
+                out.append((i, m.group(1), self._next_obeyed(i, m.group(1))))
+        return out
+
+    @property
+    def seconds_after_first_pass(self) -> float | None:
+        """Time from the first passing verify to the end of the run (time spent after the fix was shown to work)."""
+        first = next((i for i, c in enumerate(self.calls) if c["name"] in ("run_command", C.SKILL_SCRIPT_TOOL)
+                      and re.search(C.PASS_PATTERN, self.output_text(i))), None)
+        if first is None or self.end_seconds is None or self.calls[first]["t"] is None:
+            return None
+        return round(self.end_seconds - self.calls[first]["t"], 1)
+
+    @property
+    def repaired_after_failure(self) -> bool:
+        """A failing verify (PYTEST_EXIT=1 / NEW failures) followed later by a passing one."""
+        outs = [self.output_text(i) for i, c in enumerate(self.calls) if c["name"] in ("run_command", C.SKILL_SCRIPT_TOOL)]
+        fail = next((k for k, o in enumerate(outs) if re.search(r"PYTEST_EXIT=1", o) and not re.search(C.PASS_PATTERN, o)),
+                    None)
+        return fail is not None and any(re.search(C.PASS_PATTERN, o) for o in outs[fail + 1:])
+
+    def _edited_file(self, i: int) -> str:
+        c = self.calls[i]
+        if c["name"] in C.EDIT_TOOLS:
+            return str(c["args"].get("filepath") or c["args"].get("file_path") or c["args"].get("path") or "")
+        m = re.search(r"""Path\(\s*["']([^"']+)["']""", str(c["args"].get("command", "")))
+        return m.group(1) if m else str(c["args"].get("command", ""))
+
+    def gold_steps(self, gold_files: list[str]) -> dict[str, bool]:
+        """Step-level checks against the reference patch's files (for choosing LoRA targets)."""
+        def mentions(i: int) -> bool:
+            return any(g in json.dumps(self.calls[i]["args"]) for g in gold_files)
+        first = self.successful_edits[0] if self.successful_edits else len(self.calls)
+        return {
+            "read a gold file before the first edit": any(mentions(i) for i in range(first)
+                                                          if self.calls[i]["name"] in ("read_file", "run_command")),
+            "first edit in a gold file": bool(self.successful_edits) and any(
+                g in self._edited_file(self.successful_edits[0]) for g in gold_files),
+        }
 
     @property
     def pytest_could_not_run(self) -> int:
@@ -669,6 +774,38 @@ class RunAnalysis:
             edits = [t.first_edit_seconds for t in traces if t.first_edit_seconds is not None]
             if edits:
                 out["mean seconds to first edit"] = round(sum(edits) / len(edits), 1)
+            out.update(self._session3_behaviour(by_id))
+        return out
+
+    def gold_files(self) -> dict[str, list[str]]:
+        if not self.tasks_file.exists():
+            return {}
+        return {t["instance_id"]: re.findall(C.GOLD_FILE_PATTERN, t.get("patch", ""), re.M)
+                for t in map(json.loads, self.tasks_file.read_text().splitlines()) if t}
+
+    def _session3_behaviour(self, by_id: dict[str, TraceSummary]) -> dict[str, object]:
+        traces = list(by_id.values())
+        n = len(traces)
+        nexts = [x for t in traces for x in t.next_lines]
+        checkable = [ok for _, _, ok in nexts if ok is not None]
+        after = [t.seconds_after_first_pass for t in traces if t.seconds_after_first_pass is not None]
+        ends = [t.end_seconds for t in traces if t.end_seconds is not None]
+        gold = self.gold_files()
+        steps = [t.gold_steps(gold[tid]) for tid, t in by_id.items() if gold.get(tid)]
+        out: dict[str, object] = {
+            **{f"tasks that ran fixloop {s}": sum(t.fixloop_counts[s] > 0 for t in traces) for s in C.FIXLOOP_SUBCOMMANDS},
+            "fixloop calls per task": round(sum(len(t.fixloop) for t in traces) / n, 2),
+            "tasks with a CASE FAIL before the first edit": sum(t.case_fail_before_edit for t in traces),
+            "empty-error outputs per task": round(sum(t.empty_error_outputs for t in traces) / n, 2),
+            "outputs cut at 5,000 chars per task": round(sum(t.cut_outputs for t in traces) / n, 2),
+            "NEXT lines shown per task": round(len(nexts) / n, 2),
+            "NEXT obeyed share": round(sum(checkable) / len(checkable), 2) if checkable else 0.0,
+            "mean seconds after the first passing verify": round(sum(after) / len(after), 1) if after else 0.0,
+            "mean agent seconds": round(sum(ends) / len(ends), 1) if ends else 0.0,
+            "tasks repaired after a failing verify": sum(t.repaired_after_failure for t in traces),
+        }
+        for key in ("read a gold file before the first edit", "first edit in a gold file"):
+            out[f"tasks: {key}"] = sum(s[key] for s in steps)
         return out
 
     @staticmethod
