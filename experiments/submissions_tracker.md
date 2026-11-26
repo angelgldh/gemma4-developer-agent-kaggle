@@ -470,7 +470,8 @@ from text only (tool results dropped). Detected as a prompt-token drop after a t
   - Scored, projected the same way: v3b 8.4 h, v4c 8.7 h.
   - Timed out: v8s 10.2-10.9 h, v4a 10.7 h.
   - Moderate timeout risk, accepted by the user over 4 min (7.3 h at most).
-- Score: pending.
+- Submitted 2026-11-26 02:31 UTC, ref 58921970; dataset version "submission v8 369aec7"; submit notebook v8
+  (zip checked identical to submission/). Score: pending.
 
 ## Ladder session 3 (built 2026-11-25): bookkeeping in scripts
 Design: `experiments/reports/Session 3 implementation design.md` (§7 bundles, §5 test levels); plan approved
@@ -487,4 +488,11 @@ Design: `experiments/reports/Session 3 implementation design.md` (§7 bundles, �
   pass, gold-file step measures) and judge facts. Found by tests: an `input()` prompt hid the next CASE marker; a
   builtin's exception pointed at our runner. Found by reading the harness: the subprocess sandbox (Kaggle ladder)
   rewrites "/tmp" only in command text, so fixloop reads TEST_TMPDIR / TMPDIR (docker scorer: TEST_TMPDIR=/tmp).
-- L1 (local E4B, mechanics only): running.
+- L1 (local E4B, mechanics only; 7 runs: s3r1 / s3r1c / s3r3 on rich_3905 + requests_7328 in docker, s3r2 on
+  rich_3905 in the subprocess sandbox): no harness errors; run_skill_script works without load_skill with list args;
+  fixloop finds the workspace and the model's /tmp in both sandboxes; patches hold only source files; notes print
+  back; snapshots carry full git history (requests: 6,427 commits up to base_commit, no later ones). E4B mostly
+  skipped start / repro (no claim about 31B). Fixed from these traces: verify given a source file ran pytest on it
+  (exit 5) -> now runs its closest test; verify with no test -> the changed file's closest test; the clock started at
+  the first fixloop call -> now at the harness's _swegemma_baseline commit; E4B twice put a repo file in `file_path`
+  -> one prompt line ("file_path is always scripts/fixloop.py").

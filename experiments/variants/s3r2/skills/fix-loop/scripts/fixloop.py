@@ -42,6 +42,7 @@ NOTES_LINES = 25
 FAILED_SHOWN = 10
 BASELINE_RERUN = 5
 TEST_DIRS = ("tests", "test", "testing")
+BASELINE_TAG = "_swegemma_baseline"
 CASE_MARK = "@@FIXLOOP@@ "
 
 RUNNER = r'''
@@ -147,10 +148,16 @@ def is_test_path(path: str) -> bool:
             or name.endswith("_test.py") or name == "conftest.py")
 
 
+def agent_start(repo: Path) -> float | None:
+    """The harness commits and tags _swegemma_baseline as the last setup step, right before the agent starts."""
+    out = git(repo, "log", "-1", "--format=%ct", BASELINE_TAG).stdout.strip()
+    return float(out) if out.isdigit() else None
+
+
 class State:
     """Counters kept between calls in $FIXLOOP_TMP/fixloop/state.json."""
 
-    def __init__(self) -> None:
+    def __init__(self, repo: Path) -> None:
         self.dir = tmp_dir() / "fixloop"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.path = self.dir / "state.json"
@@ -161,7 +168,7 @@ class State:
             except ValueError:
                 pass
         if self.data["t0"] is None:
-            self.data["t0"] = now()
+            self.data["t0"] = agent_start(repo) or now()
         self.data["calls"] += 1
 
     def __getitem__(self, key: str):
@@ -423,6 +430,22 @@ def changed_py(repo: Path) -> list[str]:
     return [f for f in tracked + new if f.endswith(".py") and (repo / f).exists() and not f.startswith(".adk_exec")]
 
 
+def pick_test(repo: Path, arg: str | None, from_start: str | None) -> tuple[str | None, str]:
+    """The test file to run: the argument if it is a test file; else the closest test of the argument (a source file)
+    or of the first changed file; else the one `start` found."""
+    if arg and is_test_path(arg):
+        return arg, ""
+    src = arg if arg and arg.endswith(".py") and (repo / arg).exists() else None
+    if src is None:
+        src = next((f for f in changed_py(repo) if not is_test_path(f)), None)
+    test = (closest_test(repo, src) if src else None) or from_start
+    if arg and test:
+        return test, f"({arg} is not a test file: running the closest test, {test})"
+    if arg:
+        return None, f"({arg} is not a test file and no test file was found for it)"
+    return test, ""
+
+
 def playbook_line(text: str) -> str | None:
     for pattern, line in PLAYBOOK_LINES:
         if pattern.search(text):
@@ -448,7 +471,9 @@ def cmd_verify(repo: Path, args: list[str], state: State, out: Output, notes: No
             return
     cases = tmp_dir() / "cases.py"
     case_lines, st = case_report(repo, cases) if cases.exists() else ([], {"n": 0, "passed": 0, "failed": 0})
-    test = (args[0] if args else None) or state["test_file"]
+    test, test_note = pick_test(repo, args[0] if args else None, state["test_file"])
+    if test_note:
+        out.add(test_note)
     new, pre, trace, exit_code = [], [], "", "SKIPPED (no test file)"
     if test:
         exit_code, text = run_pytest(repo, [test], [])
@@ -517,7 +542,7 @@ def main(argv: list[str]) -> int:
         print("usage: fixloop.py start <symbol> | repro | verify [test_file]")
         return 2
     repo = find_repo(repo_arg)
-    state, notes = State(), Notes()
+    state, notes = State(repo), Notes()
     out = Output(state)
     COMMANDS[argv[0]](repo, argv[1:], state, out, notes)
     state.save()

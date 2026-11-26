@@ -348,3 +348,33 @@ def test_finds_the_models_tmp_through_the_sandbox_env(path: Path, repo: Path, tm
     loop.cases()
     assert "CASE empty: expected 0, got ValueError('')" in loop("repro")
     assert (loop.tmp / "fixloop" / "state.json").exists() and (loop.tmp / "notes.md").exists()
+
+
+# ---- found by the L1 local run (E4B): wrong verify argument, no start call, clock from the agent start -----------
+@pytest.mark.parametrize("path", COPIES, ids=ids(COPIES))
+def test_verify_maps_a_source_file_to_its_closest_test(path: Path, repo: Path, tmp_path: Path) -> None:
+    loop = Loop(path, repo, tmp_path)
+    loop.edit(FIXED)
+    out = loop("verify", "pkg/size.py")
+    assert "(pkg/size.py is not a test file: running the closest test, tests/test_size.py)" in out
+    assert "PYTEST_EXIT=0 (pass)" in out
+
+
+@pytest.mark.parametrize("path", COPIES, ids=ids(COPIES))
+def test_verify_without_start_or_argument_finds_the_test_of_the_changed_file(path: Path, repo: Path,
+                                                                            tmp_path: Path) -> None:
+    loop = Loop(path, repo, tmp_path)
+    loop.edit(FIXED)
+    assert "PYTEST_EXIT=0 (pass)" in loop("verify")
+
+
+CLOCK_COPIES = [c for c in COPIES if flags(c)["CLOCK"]]
+
+
+@pytest.mark.parametrize("path", CLOCK_COPIES, ids=ids(CLOCK_COPIES))
+def test_clock_starts_at_the_harness_baseline_commit(path: Path, repo: Path, tmp_path: Path) -> None:
+    env = {**os.environ, "GIT_COMMITTER_DATE": "@1000 +0000", "GIT_AUTHOR_DATE": "@1000 +0000"}
+    for cmd in (["commit", "-q", "--allow-empty", "-m", "baseline"], ["tag", "-f", "_swegemma_baseline"]):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *cmd], cwd=repo, env=env, check=True)
+    loop = Loop(path, repo, tmp_path, via_pwd=True)
+    assert loop("start", "parse_size", at=100).startswith("ELAPSED 1m40s | SCRIPT CALLS 1\n")

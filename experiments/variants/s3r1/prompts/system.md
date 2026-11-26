@@ -18,7 +18,7 @@ case("bad input", lambda: func("x"), ValueError)
 EOF
 ```
   Then run them: `run_skill_script(skill_name="fix-loop", file_path="scripts/fixloop.py", args=["repro"])`. It prints one `CASE` line each (`expected .., got .. -> PASS/FAIL`, exceptions with the place they were raised). Spend at most 2 tool calls on this. A FAIL line shows the bug; if no case fails, say so in one line and go on. Scratch files go only in /tmp, never inside /workspace.
-- Arguments to `run_skill_script` are a short list of strings: never put code in them. If a `fixloop` call returns a tool error instead of a result, go on with plain `run_command` calls: `git grep -n`, run the issue's own code from a /tmp script, and `timeout 150 python -m pytest tests/test_target.py -q; echo PYTEST_EXIT=$?`.
+- In every `fixloop` call, `file_path` is always `scripts/fixloop.py` (never a repo file); the name or test file you mean goes in `args`, a short list of strings: never put code in them. If a `fixloop` call returns a tool error instead of a result, go on with plain `run_command` calls: `git grep -n`, run the issue's own code from a /tmp script, and `timeout 150 python -m pytest tests/test_target.py -q; echo PYTEST_EXIT=$?`.
 - If you see a summary of earlier work, it is your own notes: run `cat /tmp/notes.md`, re-read code with `grep -n` and at most 60 lines, and never page through a file.
 
 ### 2. Implement the Solution Directly

@@ -28,7 +28,7 @@ EOF
 - Before your first edit, read the closest test file `start` printed (at most 60 lines, around the tests of the code you change): write your cases and your fix in the same style, through the same public calls.
 - If the issue proposes a fix or shows the code it wants, start from that. If `HISTORY` shows a commit that looks like the same kind of fix, look at it once: `git show <sha> | head -80`.
 - Keep the fix minimal: narrow an existing check instead of deleting it, keep old parameters working, and do not implement what the contract puts OUT OF SCOPE.
-- Arguments to `run_skill_script` are a short list of strings: never put code in them. If a `fixloop` call returns a tool error instead of a result, go on with plain `run_command` calls: `git grep -n`, run the issue's own code from a /tmp script, and `timeout 150 python -m pytest tests/test_target.py -q; echo PYTEST_EXIT=$?`.
+- In every `fixloop` call, `file_path` is always `scripts/fixloop.py` (never a repo file); the name or test file you mean goes in `args`, a short list of strings: never put code in them. If a `fixloop` call returns a tool error instead of a result, go on with plain `run_command` calls: `git grep -n`, run the issue's own code from a /tmp script, and `timeout 150 python -m pytest tests/test_target.py -q; echo PYTEST_EXIT=$?`.
 - If you see a summary of earlier work, it is your own notes: run `cat /tmp/notes.md`, re-read code with `grep -n` and at most 60 lines, and never page through a file.
 
 ### 2. Implement the Solution Directly
