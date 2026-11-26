@@ -489,6 +489,7 @@ S3_STEPS = [
        " shown above (narrow the change, never delete a check), then run verify again (repair 1 of 2)"),
     step(35, "run_command", {"command": S3_EDIT}, obs={"status": "ok", "exit_code": 0, "stdout": "edited"}),
     fl(40, ["verify"], "VERIFY #2: SYNTAX ok, CASES 1/1 PASS, PYTEST_EXIT=1 (failures) (0 NEW, 2 PRE-EXISTING)\n"
+       "NOTES (/tmp/notes.md):\nVERIFY #1: CASES 1/1, PYTEST_EXIT=1, NEW 1, PRE 0\n"
        "NEXT: run git status --short, remove scratch files you created in /workspace, call submit_patch, reply Done"),
     step(50, "run_command", {"command": "python /tmp/x.py"}, obs={"status": "ok", "stdout": "Failed: \nmore"}),
     step(60, "submit_patch", {}),
@@ -505,6 +506,8 @@ def test_session3_trace_measures(tmp_path: Path) -> None:
     assert [ok for _, _, ok in t.next_lines] == [True, True, True, True]    # submit within NEXT_OBEY_WINDOW calls
     assert t.seconds_after_first_pass == 21.0                     # from verify #2 (only pre-existing) to the end
     assert t.repaired_after_failure
+    assert t.pytest_calls == [6, 8]                               # fixloop verify runs pytest
+    assert t.pytest_exits_seen == [1, 1]                          # its own VERIFY line only, not the notes echo
     assert t.tested_after_last_edit and t.syntax_checks == 2
     assert t.gold_steps(["pkg/a.py"]) == {"read a gold file before the first edit": True,
                                           "first edit in a gold file": True}

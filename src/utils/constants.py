@@ -97,6 +97,7 @@ CASE_LINE_PATTERN = r"CASE ([^\n:]+): [^\n]*?-> (PASS|FAIL|SHOWN)\s*$"   # last 
 EMPTY_ERROR_PATTERN = r"(?im)(?:failed|error|exception)[^\n:]{0,3}: ?$"   # "Failed: " with nothing after it
 HARNESS_OUTPUT_CUT = 5000                                # run_command keeps the first 5,000 chars of stdout / stderr
 NEXT_LINE_PATTERN = r"(?m)^NEXT: (.+)$"
+FIXLOOP_VERIFY_LINE_PATTERN = r"^VERIFY #\d+: .*$"   # the summary line a fixloop verify prints first
 PASS_PATTERN = r"PYTEST_EXIT=0|\(0 NEW, \d+ PRE-EXISTING\)"   # a verify that passed (or only pre-existing failures)
 NEXT_OBEY_WINDOW = 3                                     # calls after a NEXT line in which the asked action must show
 GOLD_FILE_PATTERN = r"^\+\+\+ b/(\S+)"

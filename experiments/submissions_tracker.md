@@ -513,3 +513,15 @@ Design: `experiments/reports/Session 3 implementation design.md` (ยง7 bundles, ย
     file falls back to the closest test; tolerate a list-in-a-list, a space-joined string and a missing subcommand
     (a path means `start`, the default otherwise `verify`); the usage line prints one exact example call;
     `start <path>` searches by file. Each fix gets a unit test first.
+  - Deep dive (judge + hidden test output; 31B solved these tasks 9/13, 10/10, 8/13 and 7/10 in past runs, so
+    E4B is the limit here). The three failures are the same in all four bundles: fastapi_12942 wrong file
+    (locate_wrong_file 4/4), fastapi_14297 Union unwrapped without get_origin (fix_wrong_detail; the hidden test
+    raises the same TypeError the issue shows), rich_3894 dropped `name or` (fix_broke_existing; verify showed the
+    7 NEW failures every time). Two of these were catchable by the loop: on 14297 no bundle ran the issue's example
+    after the edit (s3r1: verify ran a non-test file; s3r2/s3r3: bad arguments), and on rich s3r2 reached a
+    passing verify only by reverting to the original code, then re-applied the broken edit.
+  - Design gaps for session 4: a verify pass with CASES 0/0 says nothing about the bug, so NEXT should ask for
+    one case from the issue before submit when time allows; verify should save the diff at each pass and the stop
+    rule should restore the best passing state when the current one is worse.
+  - Analysis fix: `pytest_calls` / `pytest_exits_seen` now count fixloop verify (its own VERIFY line only), so judge
+    facts no longer say "no test run" for script bundles (removed the s3r1 fastapi_12942 conflict).

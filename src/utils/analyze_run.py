@@ -165,7 +165,10 @@ class TraceSummary:
 
     @property
     def pytest_calls(self) -> list[int]:
-        return [i + 1 for i, c in enumerate(self.calls) if c["name"] == "run_command" and "pytest" in str(c["args"])]
+        """1-based calls that ran pytest: a run_command naming it, or a fixloop verify."""
+        verifies = {i for i, sub in self.fixloop if sub == "verify"}
+        return [i + 1 for i, c in enumerate(self.calls)
+                if (c["name"] == "run_command" and "pytest" in str(c["args"])) or i in verifies]
 
     @property
     def ran_existing_tests(self) -> bool:
@@ -185,7 +188,12 @@ class TraceSummary:
 
     @property
     def pytest_exits_seen(self) -> list[int]:
-        return [int(m) for c in self.calls if c["name"] == "run_command" for m in re.findall(C.PYTEST_EXIT_PATTERN, c["obs"])]
+        """PYTEST_EXIT codes printed by run_command, plus each fixloop verify's own VERIFY line (not its notes echo)."""
+        exits = [int(m) for c in self.calls if c["name"] == "run_command" for m in re.findall(C.PYTEST_EXIT_PATTERN, c["obs"])]
+        for i, sub in self.fixloop:
+            line = re.search(C.FIXLOOP_VERIFY_LINE_PATTERN, self.output_text(i), re.M) if sub == "verify" else None
+            exits += [int(m) for m in re.findall(C.PYTEST_EXIT_PATTERN, line.group(0))] if line else []
+        return exits
 
     @property
     def saw_failing_tests(self) -> bool:
