@@ -105,7 +105,7 @@ candidate that differs from v8 in a way these runs support (s3r0 + mandatory-exp
   4-12 times before the first edit (fastapi_14459, fastapi_5077, requests_7328). Cases with an expected value printed
   FAIL and were followed by the edit that turned them to PASS (fastapi_9425 in s3r1c and s3r2, fastapi_14616 s3r1c).
   31B also misuses `/tmp/cases.py` as a free-form script (its own "PASS" prints) when the template is not enforced.
-- **The heredoc edit pattern works on 31B**: about 65 successful edits against 4 assert failures (E4B, which used
+- **The heredoc edit pattern works on 31B**: 86 successful edits against 4 failed ones (E4B, which used
   `edit_file`, lost up to 5 calls per task to old_string misses).
 - **The notes file is never read back** after a compaction (0 `cat /tmp/notes.md` in 67 compactions); the model
   re-reads files instead (4-5 lost re-reads per task).
