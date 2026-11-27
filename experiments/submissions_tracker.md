@@ -471,7 +471,15 @@ from text only (tool results dropped). Detected as a prompt-token drop after a t
   - Timed out: v8s 10.2-10.9 h, v4a 10.7 h.
   - Moderate timeout risk, accepted by the user over 4 min (7.3 h at most).
 - Submitted 2026-11-26 02:31 UTC, ref 58921970; dataset version "submission v8 369aec7"; submit notebook v8
-  (zip checked identical to submission/). Score: pending.
+  (zip checked identical to submission/). Score: **0.15** (ties v2; finished inside 12 h).
+
+### Submission v9 = variant v8r5s6 (2026-11-27)
+- v8r5 with `max_time_minutes` 6; everything else as v8. Chosen by the user over s3r0s at 5 min (prepared,
+  committed, not submitted), for more time per task.
+- Time projection for 120 tasks (session 2 durations capped at 6 min, incl. setup): about 6.6 h (v8r5's tasks) to
+  9.6-10.2 h (probe8-like tasks); the upper end overlaps where v8s and v4a timed out. Real timeout risk, accepted.
+- Submitted 2026-11-27 15:03 UTC, ref 59007533; dataset version "submission v9 dc225e2"; submit notebook v9
+  (zip checked identical to submission/); tag v9. Score: pending.
 
 ## Ladder session 3 (built 2026-11-25): bookkeeping in scripts
 Design: `experiments/reports/Session 3 implementation design.md` (§7 bundles, §5 test levels); plan approved
