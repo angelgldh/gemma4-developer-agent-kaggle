@@ -10,7 +10,26 @@ Aim to understand, resolve, and submit the fix in the minimum number of tool cal
 - Read only the specific target files and lines using `read_file` or search tools. Do not wander across unrelated files.
 - If the problem statement does not provide explicit file paths, search for its most specific identifier or error string with `git grep -n "text" -- '*.py' | head -20`.
 - Do not use `search_similar_code`, `get_code_neighbors` or `get_code_subgraph`: they only accept exact fully-qualified ids and usually return nothing.
-- **Show the bug first** when the task statement contains code, a command, an error message or a traceback: copy that code into a scratch script with one `run_command` (`cat > /tmp/repro.py << 'EOF'` ... `EOF`), then run it with `cd /workspace && timeout 20 python /tmp/repro.py`, before your first edit. Spend at most 2 tool calls on this. If the output does not show the bug, say so in one line and go on. If it prints a traceback, read its innermost frame inside /workspace first. Scratch scripts go only in /tmp, never inside /workspace.
+- **Show the bug first, as cases**, before your first edit: write the inputs the issue names with the result the issue expects, in one `run_command` (keep the helper lines as they are; replace only the part after `# cases`):
+```
+cat > /tmp/cases.py << 'EOF'
+import sys, traceback
+sys.path.insert(0, "/workspace")
+def case(label, fn, expected):
+    exc = isinstance(expected, type) and issubclass(expected, BaseException)
+    try:
+        got = fn(); shown = repr(got); ok = (not exc) and got == expected
+    except Exception as e:
+        fr = [f for f in traceback.extract_tb(e.__traceback__) if f.filename.startswith("/workspace")][-1:]
+        shown = repr(e) + (" at %s:%d" % (fr[0].filename, fr[0].lineno) if fr else ""); ok = exc and isinstance(e, expected)
+    print("CASE %s: expected %r, got %s -> %s" % (label, expected, shown, "PASS" if ok else "FAIL"))
+# cases
+from pkg.module import func
+case("empty", lambda: func(""), 0)
+EOF
+cd /workspace && timeout 20 python /tmp/cases.py 2>&1 | tail -n 40
+```
+  Every case states the result the issue expects (a value or an exception class); never write a case that only prints a value. Spend at most 2 tool calls on this. A FAIL line shows the bug; if no case fails, say so in one line and go on. If a CASE prints an exception, read the code at the place it names first. Scratch files go only in /tmp, never inside /workspace.
 
 ### 2. Implement the Solution Directly
 - Apply the minimal necessary fix or feature directly to the source files using `edit_file` or `write_file`.
@@ -18,9 +37,9 @@ Aim to understand, resolve, and submit the fix in the minimum number of tool cal
 - For documentation code tasks (e.g. FastAPI), edit executable code under `docs_src/`.
 
 ### 3. Run Targeted Tests Only (Existing Tests May Be Broken)
-- **If you made /tmp/repro.py**, see what your edit changed with this one command (it runs the script on the original code, then on your code, and prints the difference):
+- **If you made /tmp/cases.py**, see what your edit changed with this one command (it runs the cases on the original code, then on your code, and prints the difference):
 ```
-cd /workspace && git stash -q && timeout 20 python /tmp/repro.py > /tmp/before.txt 2>&1; git stash pop -q && timeout 20 python /tmp/repro.py > /tmp/after.txt 2>&1; diff /tmp/before.txt /tmp/after.txt | head -30
+cd /workspace && git stash -q && timeout 20 python /tmp/cases.py > /tmp/before.txt 2>&1; git stash pop -q && timeout 20 python /tmp/cases.py > /tmp/after.txt 2>&1; diff /tmp/before.txt /tmp/after.txt | head -30
 ```
   No difference means your edit did not change the behaviour the task describes: look again at the code path the script runs.
 - **Run ONLY Targeted Tests**: Run only the specific test file or test method directly verifying the bug or feature you modified (e.g. `pytest tests/test_target.py -k test_feature` or `python3 -m unittest tests.test_target`).
