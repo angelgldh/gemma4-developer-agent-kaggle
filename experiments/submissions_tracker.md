@@ -479,7 +479,14 @@ from text only (tool results dropped). Detected as a prompt-token drop after a t
 - Time projection for 120 tasks (session 2 durations capped at 6 min, incl. setup): about 6.6 h (v8r5's tasks) to
   9.6-10.2 h (probe8-like tasks); the upper end overlaps where v8s and v4a timed out. Real timeout risk, accepted.
 - Submitted 2026-11-27 15:03 UTC, ref 59007533; dataset version "submission v9 dc225e2"; submit notebook v9
-  (zip checked identical to submission/); tag v9. Score: pending.
+  (zip checked identical to submission/); tag v9. Score: **0.15** (same as 5 min: time is not the lever).
+
+### Submission v10 = variant v8r5c (2026-11-28)
+- v9 with one change: the show-bug step uses the s3r1c cases template (expected value mandatory, `CASE .. -> PASS/FAIL`
+  lines), and the before/after diff runs the cases. Same caps as v9. No skill scripts.
+- Evidence: ladder session 3 traces (cases with an expected value -> FAIL -> the fixing edit, 3 runs, all solved).
+  Not run on a model as a bundle; commands unit-tested. Submitted at the user's request, tag v10, dataset version
+  "submission v10 f2d5319", submit notebook v10 (zip identical). Score: pending.
 
 ## Ladder session 3 (built 2026-11-25): bookkeeping in scripts
 Design: `experiments/reports/Session 3 implementation design.md` (§7 bundles, §5 test levels); plan approved
