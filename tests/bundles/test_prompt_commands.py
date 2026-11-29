@@ -125,3 +125,10 @@ def test_s3r1c_before_after_uses_the_cases(repo, tmp_path: Path) -> None:
     (ws / "a.py").write_text("def f():\n    return 2\n")
     out = run(prompt_command("s3r1c", "git stash"), ws, env, tmp_path)
     assert "< 1" in out and "> 2" in out
+
+
+# ---- v8r5c: v8r5 (6-min cap) with the s3r1c cases template as its only change --------------------------------------
+def test_v8r5c_uses_the_s3r1c_cases_and_keeps_the_rest_of_v8r5() -> None:
+    assert prompt_command("v8r5c", "cat > /tmp/cases.py") == prompt_command("s3r1c", "cat > /tmp/cases.py")
+    assert prompt_command("v8r5c", "git stash") == prompt_command("s3r1c", "git stash")
+    assert "/tmp/repro.py" not in prompt_command("v8r5c", "git stash")
