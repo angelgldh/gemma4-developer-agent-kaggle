@@ -178,6 +178,29 @@ except (ValueError, KeyError) as exc:          # a multimodal config may not map
 print(f'model loaded in {time.time() - t0:.0f}s: {type(model).__name__}', flush=True)
 print('placement:', {str(d): sum(1 for v in model.hf_device_map.values() if v == d) for d in set(model.hf_device_map.values())},
       [f'{torch.cuda.memory_allocated(i) / 2**30:.1f}GiB' for i in range(torch.cuda.device_count())], flush=True)
+if cfg.get('quant4'):
+    # QLoRA: the frozen projections of the language model become 4-bit NF4 on their own GPU (bf16 weights ~60 GiB do
+    # not leave room for the backward pass at 14-16k tokens on 4x L4). LoRA trains on top of them.
+    import bitsandbytes as bnb
+    converted = 0
+    for name, mod in list(model.named_modules()):
+        if 'language_model' not in name:
+            continue
+        for cname, child in list(mod.named_children()):
+            if type(child) is not torch.nn.Linear:
+                continue
+            dev = child.weight.device
+            q = bnb.nn.Linear4bit(child.in_features, child.out_features, bias=child.bias is not None,
+                                  compute_dtype=torch.bfloat16, quant_type='nf4')
+            q.weight = bnb.nn.Params4bit(child.weight.data.to('cpu'), requires_grad=False, quant_type='nf4')
+            if child.bias is not None:
+                q.bias = torch.nn.Parameter(child.bias.data.to('cpu'), requires_grad=False)
+            setattr(mod, cname, q.to(dev))
+            del child
+            converted += 1
+    torch.cuda.empty_cache()
+    print(f'{converted} linear layers -> NF4;', [f'{torch.cuda.memory_allocated(i) / 2**30:.1f}GiB'
+                                              for i in range(torch.cuda.device_count())], flush=True)
 names = [n for n, _ in model.named_modules() if re.search(cfg['target_re'], n) and not re.search(cfg['exclude_re'], n)]
 print(f'{len(names)} target modules, e.g. {names[:3]}', flush=True)
 
