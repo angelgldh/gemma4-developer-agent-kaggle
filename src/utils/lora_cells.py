@@ -145,7 +145,8 @@ print(f"{len(examples)} examples -> {len(data)} samples, {sum(len(s) for s, _ in
 
 t0 = time.time()
 load = dict(quantization_config=CompressedTensorsConfig(run_compressed=False), torch_dtype=torch.bfloat16,
-            device_map='auto', max_memory={i: cfg['gpu_mem'] for i in range(torch.cuda.device_count())})
+            attn_implementation='sdpa', device_map='auto',
+            max_memory={int(k): v for k, v in cfg['gpu_mem'].items()})   # last GPU keeps room for the logits
 try:
     model = AutoModelForCausalLM.from_pretrained(cfg['model'], **load)
 except (ValueError, KeyError) as exc:          # a multimodal config may not map to a causal-LM class
@@ -175,9 +176,13 @@ for epoch in range(math.ceil(cfg['epochs'])):
     for k, j in enumerate(order):
         seq, lab = data[j]
         x = torch.tensor([seq], device=device)
-        y = torch.tensor([lab], device=device)
-        loss = model(input_ids=x, attention_mask=torch.ones_like(x), labels=y).loss / cfg['accum']
+        nxt = torch.tensor(lab[1:])
+        pos = (nxt != -100).nonzero().squeeze(1)          # positions whose next token is trained
+        # logits only where they are needed: the full vocabulary (262k) over every position does not fit
+        logits = model(input_ids=x, attention_mask=torch.ones_like(x), logits_to_keep=pos.to(device)).logits[0]
+        loss = torch.nn.functional.cross_entropy(logits.float(), nxt[pos].to(logits.device)) / cfg['accum']
         loss.backward()
+        del logits
         if (k + 1) % cfg['accum'] == 0 or k == len(order) - 1:
             torch.nn.utils.clip_grad_norm_(params, 1.0)
             opt.step()
