@@ -180,6 +180,23 @@ print('placement:', {str(d): sum(1 for v in model.hf_device_map.values() if v ==
       [f'{torch.cuda.memory_allocated(i) / 2**30:.1f}GiB' for i in range(torch.cuda.device_count())], flush=True)
 names = [n for n, _ in model.named_modules() if re.search(cfg['target_re'], n) and not re.search(cfg['exclude_re'], n)]
 print(f'{len(names)} target modules, e.g. {names[:3]}', flush=True)
+
+
+def chunked(forward, size):
+    # The MLP is position-wise: run it on slices of the sequence, each recomputed in backward, so its large
+    # intermediate tensors (seq x ~40k) exist for one slice at a time. Same result as the unchunked call.
+    def run(x, *args, **kwargs):
+        if x.dim() != 3 or x.shape[1] <= size:
+            return forward(x, *args, **kwargs)
+        return torch.cat([checkpoint(forward, c, *args, use_reentrant=False, **kwargs) for c in x.split(size, dim=1)],
+                         dim=1)
+    return run
+
+
+mlps = [m for n, m in model.named_modules() if n.endswith('.mlp') and 'language_model' in n]
+for m in mlps:
+    m.forward = chunked(m.forward, cfg['mlp_chunk'])
+print(f'{len(mlps)} MLP blocks run in chunks of {cfg["mlp_chunk"]} tokens', flush=True)
 model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={'use_reentrant': False})
 model.enable_input_require_grads()
 model = get_peft_model(model, LoraConfig(r=cfg['rank'], lora_alpha=cfg['alpha'], lora_dropout=cfg['dropout'],
