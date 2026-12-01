@@ -25,6 +25,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | v4 | 2026-11-16 | 17e223c | 31B | = variant v4a: 60-call cap, five-step routine prompt, 4 step skills + 3 helper scripts, graph tools | 31B dev24 run in progress (debug_run v6); E4B smoke: rich_3905 resolved 2/2 | **timed out** (no score) | error: over 12 h (ref 58437153) |
 | v5 | 2026-11-20 | 3fe8678 | 31B | = variant v4c: v4b fitted to time (thinking 2048, 40 calls, 6 min, no graph tools) | 31B dev24 time check NOT run before submitting (user's call); 31B dev24 11/24 (run afterwards) | 0.12 | scored (ref 58619959; ~13 h from submit to score, incl. queue) |
 | v6 | 2026-11-21 | (this commit) | 31B | = variant v6: SequentialAgent analyst (repro + locate + P2P baseline) -> 2 parallel fixers (SEARCH/REPLACE) -> selector (candidates.py pick, always submits); 6 min / 40 calls | never run on 31B; E4B spike only (rich_3905 unresolved, 610 s of 720) | **timed out** (no score) | error: over 12 h (ref 58688352; user's call: v6 as is) |
+| v11 | 2026-12-01 | 6e40a4d | 31B | v10 + self-distilled LoRA main_lora (rank 16, 23 trajectories) | lora_heldout10 31B: 7/10 vs v10 4/10 | pending | submitted (ref 59202936) |
 
 ---
 
@@ -576,5 +577,38 @@ Design: `experiments/reports/Session 3 implementation design.md` (ยง7 bundles, ย
   the privileged hint (Kaggle's notebook said 6). Only 2 survive the hint filter: 8 of 10 name the hidden test
   functions from the hint in their reasoning or commands ("But the hint says..."). Lesson: a teacher hint must not list
   test names; files only. Teacher yield after filtering: 2/40.
-- Full training (lora_train v11, pushed 06:37 UTC): 23 examples over 23 tasks (21 pool + 2 teacher), QLoRA rank 16,
-  1 epoch, lr 2e-4, 170-min cap.
+- Full training, first try (lora_train v11, 06:37 UTC): failed. It mounted the previous dataset version (36 examples;
+  the new version was still processing when the kernel started) and ran out of memory on GPU3 in an unchunked MLP
+  (mlp_chunk 0, dropout 0.05). Fix: wait for the dataset to be ready, mlp_chunk 4096, dropout 0, 150-min cap.
+- Full training (lora_train v12, 07:09 UTC, ~97 min of training): 23 examples over 23 tasks (21 pool + 2 teacher),
+  332k tokens, 81.6k trained; QLoRA NF4 rank 16 / alpha 32, 1 epoch, accum 4 = 6 optimizer steps, lr 2e-4 cosine.
+  Step losses 0.12, 0.25, 0.12, 0.10, 0.06, 0.42 (the last step is one long 16k example). Sanity compare on three
+  training tasks: every LoRA call well formed; the base model split a heredoc argument into a stray key once.
+- Evaluation (ladder session loraeval, notebook v6, 09:13-11:02 UTC; v5 failed in setup: the notebooks' guard rejected
+  any session with an adapter bundle next to another bundle, now "at most one adapter bundle"). v8r5c (= v10) vs
+  v10lora on lora_heldout10, same session, tasks interleaved. Docker re-grade; leak audits clean.
+
+  | measure | v10 | v10lora |
+  |---|---|---|
+  | resolved (Docker) | 4/10 | **7/10** (wins: fastapi_5077, fastapi_14616, fastapi_14605; losses: none) |
+  | malformed calls per task | 7.5 | **0.0** |
+  | edit_file failure rate | 0.7 | 0.1 |
+  | wasted call share | 0.3 | 0.1 |
+  | mean calls / s per task | 25.5 / 291 s | 25.0 / 298 s (+2.3%) |
+  | judge primary labels | 2 flow_malformed_call, locate_never_found, fix_wrong_detail, edit_broken_syntax, env | budget_timeout, explore_over_exploration, env |
+
+  Judge (`--compare`): flow_malformed_call 2 -> 0, resolved 4 -> 7 (5 of 7 `resolved_near_cap`), fixable_by moves from
+  prompt/skill to budget. budget_timeout and explore_over_exploration already appear in v10's own labels (secondary),
+  so no new failure mode. Mechanism: the adapter mostly fixes the tool-call format (Gemma's heredoc/quote splitting),
+  which is repo-independent; the fix-quality gain on 10 tasks is within noise.
+- Bar: solves >= v10 (7 vs 4) yes; malformed not higher (0.0 vs 7.5) yes; s/task <= v10 x 1.1 (298 vs 320) yes;
+  absolute ~255 s: not met, but v10 itself takes 291 s on these tasks and finished on the LB, so the absolute number
+  (calibrated on dev24) does not transfer to this harder set; no new judge failure mode yes. Judged a pass.
+- Caveats: held-out tasks come from the same 4 public repos as the training data (hidden set: private repos); 10 tasks
+  only; time risk for the 12 h limit is small (+2.3%) but not zero. A timeout costs the slot only: v10 stays at 0.15.
+
+### Submission v11 = v10 + LoRA main_lora (2026-12-01, ref 59202936)
+- `submission/` = the evaluated bundle exactly (v10lora + `adapter: main_lora` + adapter from lora_train v12; sha256
+  of adapter_model.safetensors ee837bd8...). Adapter files gitignored (`submission/adapters/`). Commit 6e40a4d, tag v11,
+  dataset version "submission v11 6e40a4d (v10 + LoRA)", submit notebook v11, Kaggle zip identical to the local one
+  (430 MB). Score: pending.
