@@ -167,3 +167,22 @@ def test_hint_bundles_carry_a_hint_per_task_and_the_run_cell_applies_it() -> Non
 def test_hints_must_cover_every_task_of_the_bundle() -> None:
     with pytest.raises(ValueError, match="no hint"):
         B.build("t1", PAIRS, allow_dirty=True, hints={"v8": {"rich_3905": "h"}})
+
+
+# ---- evaluation of a trained adapter: copied from the training notebook's output at run time --------------------
+def test_adapter_bundles_get_the_training_kernel_as_input_and_a_setup_step() -> None:
+    nb, meta = B.build("t1", PAIRS, allow_dirty=True, adapters={"v8": "main_lora"},
+                       adapter_kernel="angelgldh/gemma4-lora-train")
+    assert meta["kernel_sources"] == ["angelgldh/gemma4-lora-train"]
+    tree = ast.parse(cells_of(nb)["bundles"])
+    ladder = ast.literal_eval(next(n.value for n in tree.body if isinstance(n, ast.Assign)))
+    assert ladder["bundles"]["v8"]["adapter"] == "main_lora" and "adapter" not in ladder["bundles"]["v8r1wf"]
+    assert ladder["adapter_kernel"] == "angelgldh/gemma4-lora-train"
+    setup = cells_of(nb)["setup"]
+    assert "adapter_model.safetensors" in setup and "adapter: " in setup
+    assert setup.index("assert got == spec['sha256']") < setup.index("adapter_model.safetensors")
+
+
+def test_adapter_bundles_need_the_kernel() -> None:
+    with pytest.raises(ValueError, match="adapter_kernel"):
+        B.build("t1", PAIRS, allow_dirty=True, adapters={"v8": "main_lora"})

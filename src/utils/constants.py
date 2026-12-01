@@ -187,3 +187,4 @@ LORA_TRAIN = {   # per MODE; the template check adds 'mode' (sequence | per_turn
              "epochs": 2, "accum": 4, "warmup": 0.05, "max_steps": None, "max_minutes": 200, "turns_per_example": 4,
              "gpu_mem": "21GiB", "target_re": LORA_TARGET_RE, "exclude_re": LORA_EXCLUDE_RE, "compare_examples": 3},
 }
+LORA_ADAPTER_NAME = "main_lora"

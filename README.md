@@ -279,6 +279,22 @@ python src/utils/build_ladder.py --session s3 --bundles s3r0:s3mix8 s3r1c:s3mix8
 python src/utils/analyze_run.py --compaction data/runs/v4{a,b,c}_31b_dev24/regraded   # pooled: who compacts, when, solves and errors before/after
 ```
 
+### LoRA self-distillation (v10 adapter)
+
+Solved 31B trajectories, rebuilt in the v10 setting, train a LoRA adapter for 31B. A teacher run (v10 with a
+privileged hint per task) adds trajectories on new tasks; the hint is removed from the training copy.
+
+```bash
+python src/utils/build_ladder.py --session teacher --bundles v10t:lora_teacher40 --hint-bundles v10t   # teacher run
+$PY src/local_eval/export_tool_schemas.py experiments/variants/v8r5c       # data/lora/tools.json (what vLLM receives)
+python src/utils/build_sft_data.py --teacher-runs data/runs/teacher/runs/v10t --heldout experiments/task_sets/lora_heldout10.txt
+python src/utils/upload_dataset.py --dataset lora --yes -m "sft vN"        # private: sft.jsonl, tools.json, peft wheel
+python src/utils/build_lora_notebook.py --mode smoke                       # or --mode full; then push (GPU, ask first)
+kaggle kernels push -p kaggle_notebooks/lora_train
+python src/utils/build_ladder.py --session loraeval --bundles v8r5c:lora_heldout10 v10lora:lora_heldout10 \
+    --adapter-bundles v10lora --adapter-kernel angelgldh/gemma4-lora-train   # evaluation: adapter vs v10
+```
+
 ## Key dates (11:59 PM UTC)
 
 - Nov 25, 2026: entry and team merger deadline

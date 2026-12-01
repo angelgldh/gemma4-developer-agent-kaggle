@@ -12,6 +12,8 @@ Usage (.venv):
     python src/utils/build_ladder.py --session s1 --bundles v8:probe8 v8r1:probe8 v8r1wf:wf4 v8r2:probe8
     python src/utils/build_ladder.py --session smoke --bundles v8:rich_3905 --allow-dirty
     python src/utils/build_ladder.py --session teacher --bundles v10t:lora_teacher40 --hint-bundles v10t
+    python src/utils/build_ladder.py --session loraeval --bundles v8r5c:lora_heldout10 v10lora:lora_heldout10 \\
+        --adapter-bundles v10lora --adapter-kernel angelgldh/gemma4-lora-train
 """
 
 from __future__ import annotations
@@ -65,12 +67,21 @@ def debug_run_cells() -> dict[str, str]:
 
 
 def build(session: str, pairs: list[tuple[str, list[str]]], allow_dirty: bool = False,
-          hints: dict[str, dict[str, str]] | None = None) -> tuple[dict, dict]:
+          hints: dict[str, dict[str, str]] | None = None, adapters: dict[str, str] | None = None,
+          adapter_kernel: str | None = None) -> tuple[dict, dict]:
     """(notebook json, kernel metadata) for one ladder session. `hints`: bundle -> task -> privileged hint text
-    (teacher runs only; the run cell sets it as the task's hints_text)."""
+    (teacher runs only; the run cell sets it as the task's hints_text). `adapters`: bundle -> adapter name; the
+    setup cell copies the adapter from `adapter_kernel`'s output (the LoRA training notebook) into the bundle and
+    adds `adapter: <name>` to its agent.yaml (adapters are never embedded or committed)."""
+    if adapters and not adapter_kernel:
+        raise ValueError("adapter bundles need adapter_kernel (the training notebook whose output holds the adapter)")
     commit = git("rev-parse", "--short", "HEAD") or "nogit"
     ladder = {"session": session, "commit": commit,
               "bundles": {name: bundle_entry(name, tasks, allow_dirty) for name, tasks in pairs}}
+    for name, adapter in (adapters or {}).items():
+        ladder["bundles"][name]["adapter"] = adapter
+    if adapter_kernel:
+        ladder["adapter_kernel"] = adapter_kernel
     for name, per_task in (hints or {}).items():
         missing = [t for t in ladder["bundles"][name]["tasks"] if t not in per_task]
         if missing:
@@ -101,7 +112,7 @@ def build(session: str, pairs: list[tuple[str, list[str]]], allow_dirty: bool = 
         "enable_tpu": False, "enable_internet": False, "machine_shape": debug_meta.get("machine_shape", "NvidiaL4"),
         "docker_image": debug_meta["docker_image"], "competition_sources": debug_meta["competition_sources"],
         "dataset_sources": [s for s in debug_meta["dataset_sources"] if s in C.LADDER_DATASET_SOURCES],
-        "model_sources": debug_meta["model_sources"], "kernel_sources": [],
+        "model_sources": debug_meta["model_sources"], "kernel_sources": [adapter_kernel] if adapter_kernel else [],
     }
     return notebook, meta
 
@@ -112,6 +123,8 @@ def main() -> int:
     ap.add_argument("--bundles", nargs="+", required=True, help="name:tasks, e.g. v8:probe8 v8r1wf:wf4")
     ap.add_argument("--out", default=str(C.LADDER_NOTEBOOK_DIR))
     ap.add_argument("--allow-dirty", action="store_true")
+    ap.add_argument("--adapter-bundles", nargs="*", default=[], help="bundles that get the trained adapter (main_lora)")
+    ap.add_argument("--adapter-kernel", help="training notebook whose output holds adapters/<name>/")
     ap.add_argument("--hint-bundles", nargs="*", default=[],
                     help="teacher bundles: each task gets the privileged hint (teacher_hints.py) as hints_text")
     args = ap.parse_args()
@@ -122,7 +135,8 @@ def main() -> int:
             tasks = {t["instance_id"]: t for t in map(json.loads, PUBLIC_TASKS_FILE.read_text().splitlines()) if t}
             builder = HintBuilder()
             hints = {n: {t: builder.hints_text(tasks[t]) for t in ids} for n, ids in pairs if n in args.hint_bundles}
-        notebook, meta = build(args.session, pairs, args.allow_dirty, hints)
+        adapters = {n: C.LORA_ADAPTER_NAME for n in args.adapter_bundles}
+        notebook, meta = build(args.session, pairs, args.allow_dirty, hints, adapters, args.adapter_kernel)
     except (ValueError, IndexError) as exc:
         print(exc)
         return 1

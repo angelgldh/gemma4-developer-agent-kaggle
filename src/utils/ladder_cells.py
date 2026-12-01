@@ -67,6 +67,15 @@ for name, spec in LADDER['bundles'].items():
         (d / rel).write_text(text)
     got = {rel: hashlib.sha256((d / rel).read_bytes()).hexdigest()[:12] for rel in spec['files']}
     assert got == spec['sha256'], f'{name}: files differ from the generated hashes'
+    if spec.get('adapter'):   # trained adapter from the LoRA notebook's output (kernel input), never embedded
+        slug = LADDER['adapter_kernel'].split('/')[-1]
+        src = next(p.parent for p in INPUT.rglob('adapter_model.safetensors')
+                   if slug in str(p) and p.parent.name == spec['adapter'])
+        shutil.copytree(src, d / 'adapters' / spec['adapter'])
+        y = d / 'agent.yaml'
+        y.write_text(re.sub(r'^(model: .*)$', lambda m: m.group(1) + '\\nadapter: ' + spec['adapter'], y.read_text(),
+                            count=1, flags=re.M))
+        print(f"{name}: adapter {spec['adapter']} from {src}")
     validate_directory(d, limits=limits)
     AGENT_DIRS[name] = d
     ids = spec['tasks'][:MAX_TASKS] if MAX_TASKS else spec['tasks']
