@@ -145,9 +145,25 @@ print(f"{len(examples)} examples -> {len(data)} samples, {sum(len(s) for s, _ in
       f"{sum(sum(x != -100 for x in l) for _, l in data):,} trained", flush=True)
 
 t0 = time.time()
+# Plan the placement on an empty bf16 copy: device_map='auto' sizes the COMPRESSED (4-bit) weights, which then grow
+# 4x when decompressed and overfill some GPUs.
+from accelerate import infer_auto_device_map, init_empty_weights
+from transformers import AutoConfig
+
+config = AutoConfig.from_pretrained(cfg['model'])
+with init_empty_weights():
+    try:
+        empty = AutoModelForCausalLM.from_config(config, torch_dtype=torch.bfloat16)
+    except (ValueError, KeyError):
+        from transformers import AutoModelForImageTextToText
+        empty = AutoModelForImageTextToText.from_config(config, torch_dtype=torch.bfloat16)
+empty.tie_weights()
+device_map = infer_auto_device_map(empty, dtype=torch.bfloat16, no_split_module_classes=empty._no_split_modules,
+                                   max_memory={(int(k) if k.isdigit() else k): v for k, v in cfg['gpu_mem'].items()})
+del empty
+print('planned:', {str(d): sum(1 for v in device_map.values() if v == d) for d in set(device_map.values())}, flush=True)
 load = dict(quantization_config=CompressedTensorsConfig(run_compressed=False), torch_dtype=torch.bfloat16,
-            attn_implementation='sdpa', device_map='auto',
-            max_memory={(int(k) if k.isdigit() else k): v for k, v in cfg['gpu_mem'].items()})
+            attn_implementation='sdpa', device_map=device_map)
 try:
     model = AutoModelForCausalLM.from_pretrained(cfg['model'], **load)
 except (ValueError, KeyError) as exc:          # a multimodal config may not map to a causal-LM class

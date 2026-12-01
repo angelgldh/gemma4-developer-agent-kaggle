@@ -179,7 +179,7 @@ LORA_CELL_ORDER = ("install", "settings", "peft", "template_check", "script", "t
                    "save")
 LORA_TARGET_RE = r"\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$"
 LORA_EXCLUDE_RE = r"vision|audio|multi_modal|embed"
-LORA_GPU_MEM = {"0": "15GiB", "1": "15GiB", "2": "15GiB", "3": "16GiB", "cpu": "40GiB"}   # weights ~60 GiB
+LORA_GPU_MEM = {"0": "14GiB", "1": "15.5GiB", "2": "15.5GiB", "3": "15.5GiB"}   # bf16 weights ~60 GiB
 LORA_TRAIN = {   # per MODE; the template check adds 'mode' (sequence | per_turn)
     "smoke": {"seed": 0, "max_examples": 2, "max_len": 14336, "rank": 16, "alpha": 32, "dropout": 0.0, "lr": 1e-3,
               "epochs": 10, "accum": 1, "warmup": 0.05, "max_steps": 20, "max_minutes": 25, "turns_per_example": 2, "loss_chunk": 1024,
