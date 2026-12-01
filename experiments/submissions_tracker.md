@@ -572,3 +572,9 @@ Design: `experiments/reports/Session 3 implementation design.md` (ยง7 bundles, ย
     names map. lr 1e-3 broke the model (loss 20, garbage calls); lr 1e-4 keeps well-formed calls;
   - speed: ~280 s per 16k-token step (naive pipeline over 4 GPUs, NF4), so the full run is time-capped (1 epoch,
     170 min, ~38 samples).
+- Teacher run (v10t, lora_teacher40, ladder v4, Docker re-grade; leak audit clean; no server hang): 10/40 solved with
+  the privileged hint (Kaggle's notebook said 6). Only 2 survive the hint filter: 8 of 10 name the hidden test
+  functions from the hint in their reasoning or commands ("But the hint says..."). Lesson: a teacher hint must not list
+  test names; files only. Teacher yield after filtering: 2/40.
+- Full training (lora_train v11, pushed 06:37 UTC): 23 examples over 23 tasks (21 pool + 2 teacher), QLoRA rank 16,
+  1 epoch, lr 2e-4, 170-min cap.
