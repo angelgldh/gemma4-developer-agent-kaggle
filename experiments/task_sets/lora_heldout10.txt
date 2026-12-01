@@ -1,0 +1,12 @@
+# lora_heldout10: 10 calibrated public tasks, stratified by repo x difficulty
+# source: calibration 'full_v1', seed 0, min statement chars 150, buckets sometimes:5,never_run:5 from 22 re-graded runs
+fastapi_5077  # fastapi/fastapi easy sometimes
+rich_4070  # Textualize/rich hard sometimes
+httpx_3672  # encode/httpx hard sometimes
+fastapi_14459  # fastapi/fastapi hard sometimes
+fastapi_14616  # fastapi/fastapi medium sometimes
+fastapi_14301  # fastapi/fastapi easy never_run
+fastapi_15588  # fastapi/fastapi medium never_run
+fastapi_14605  # fastapi/fastapi hard never_run
+rich_2725  # Textualize/rich easy never_run
+requests_7315  # psf/requests easy never_run

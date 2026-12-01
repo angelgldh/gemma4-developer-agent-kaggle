@@ -171,6 +171,8 @@ class SnapshotWatcher:
 RUN = """# == run ==
 # Interleaved: for each task, every bundle that has it runs once (same server conditions for all bundles). Each
 # task's patch, summary row and snapshots are saved as soon as it finishes.
+import dataclasses
+
 import pandas as pd
 
 FIELDS = ['resolved', 'test_exit_code', 'tool_calls', 'turns', 'duration_seconds', 'error', 'total_tokens']
@@ -190,8 +192,11 @@ else:
             print(f"[{idx}/{len(ALL_IDS)}] {tid} {run['name']}...", flush=True)
             watcher = SnapshotWatcher(out_dir / 'snapshots' / tid).start()
             row = {'instance_id': tid, 'repo': task.repo}
+            hint = LADDER['bundles'][run['name']].get('hints', {}).get(tid)    # teacher bundles only
+            run_task = dataclasses.replace(task, hints_text=hint) if hint else task
             try:
-                result = run_sync(run['evaluator'].evaluate_task, task=task, task_index=idx, total_tasks=len(ALL_IDS))
+                result = run_sync(run['evaluator'].evaluate_task, task=run_task, task_index=idx,
+                                  total_tasks=len(ALL_IDS))
                 patch = (result.agent_patch or '').strip()
                 (out_dir / 'patches' / f'{tid}.patch').write_text(patch + '\\n' if patch else '')
                 row.update({f: getattr(result, f, None) for f in FIELDS})

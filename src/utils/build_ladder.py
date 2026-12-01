@@ -11,6 +11,7 @@ Pushing it starts a GPU session (costs quota): ask first, then `kaggle kernels p
 Usage (.venv):
     python src/utils/build_ladder.py --session s1 --bundles v8:probe8 v8r1:probe8 v8r1wf:wf4 v8r2:probe8
     python src/utils/build_ladder.py --session smoke --bundles v8:rich_3905 --allow-dirty
+    python src/utils/build_ladder.py --session teacher --bundles v10t:lora_teacher40 --hint-bundles v10t
 """
 
 from __future__ import annotations
@@ -21,11 +22,12 @@ import json
 import sys
 from pathlib import Path
 
-from common.constants import PRIVATE_BENCH_NOTEBOOK, REPO_ROOT
+from common.constants import PRIVATE_BENCH_NOTEBOOK, PUBLIC_TASKS_FILE, REPO_ROOT
 from common.repo_utils import git, read_id_file
 from utils import constants as C
 from utils import ladder_cells as cells
 from utils.package import BundleValidator
+from utils.teacher_hints import HintBuilder
 
 VARIANTS = REPO_ROOT / "experiments" / "variants"
 TASK_SETS = REPO_ROOT / "experiments" / "task_sets"
@@ -62,11 +64,18 @@ def debug_run_cells() -> dict[str, str]:
     return out
 
 
-def build(session: str, pairs: list[tuple[str, list[str]]], allow_dirty: bool = False) -> tuple[dict, dict]:
-    """(notebook json, kernel metadata) for one ladder session."""
+def build(session: str, pairs: list[tuple[str, list[str]]], allow_dirty: bool = False,
+          hints: dict[str, dict[str, str]] | None = None) -> tuple[dict, dict]:
+    """(notebook json, kernel metadata) for one ladder session. `hints`: bundle -> task -> privileged hint text
+    (teacher runs only; the run cell sets it as the task's hints_text)."""
     commit = git("rev-parse", "--short", "HEAD") or "nogit"
     ladder = {"session": session, "commit": commit,
               "bundles": {name: bundle_entry(name, tasks, allow_dirty) for name, tasks in pairs}}
+    for name, per_task in (hints or {}).items():
+        missing = [t for t in ladder["bundles"][name]["tasks"] if t not in per_task]
+        if missing:
+            raise ValueError(f"{name}: no hint for {missing}")
+        ladder["bundles"][name]["hints"] = {t: per_task[t] for t in ladder["bundles"][name]["tasks"]}
     reused = debug_run_cells()
     md = lambda i, s: {"cell_type": "markdown", "id": i, "metadata": {}, "source": s}  # noqa: E731
     code = lambda i, s: {"cell_type": "code", "id": i, "metadata": {}, "execution_count": None,  # noqa: E731
@@ -103,10 +112,17 @@ def main() -> int:
     ap.add_argument("--bundles", nargs="+", required=True, help="name:tasks, e.g. v8:probe8 v8r1wf:wf4")
     ap.add_argument("--out", default=str(C.LADDER_NOTEBOOK_DIR))
     ap.add_argument("--allow-dirty", action="store_true")
+    ap.add_argument("--hint-bundles", nargs="*", default=[],
+                    help="teacher bundles: each task gets the privileged hint (teacher_hints.py) as hints_text")
     args = ap.parse_args()
     try:
         pairs = [(b.split(":", 1)[0], resolve_tasks(b.split(":", 1)[1])) for b in args.bundles]
-        notebook, meta = build(args.session, pairs, args.allow_dirty)
+        hints = None
+        if args.hint_bundles:
+            tasks = {t["instance_id"]: t for t in map(json.loads, PUBLIC_TASKS_FILE.read_text().splitlines()) if t}
+            builder = HintBuilder()
+            hints = {n: {t: builder.hints_text(tasks[t]) for t in ids} for n, ids in pairs if n in args.hint_bundles}
+        notebook, meta = build(args.session, pairs, args.allow_dirty, hints)
     except (ValueError, IndexError) as exc:
         print(exc)
         return 1

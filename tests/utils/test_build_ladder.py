@@ -152,3 +152,18 @@ def test_watcher_keeps_the_last_snapshot_when_the_sandbox_is_gone(tmp_path: Path
     w.snap()
     files = list(out.glob("*.patch"))
     assert len(files) == 1 and "+x = 9" in files[0].read_text()
+
+
+# ---- teacher runs: privileged hints for some bundles (LoRA self-distillation) ------------------------------------
+def test_hint_bundles_carry_a_hint_per_task_and_the_run_cell_applies_it() -> None:
+    hints = {"rich_3905": "The fix changes these files: rich/x.py.", "requests_7328": "h2"}
+    nb, _ = B.build("t1", PAIRS, allow_dirty=True, hints={"v8": hints})
+    tree = ast.parse(cells_of(nb)["bundles"])
+    ladder = ast.literal_eval(next(n.value for n in tree.body if isinstance(n, ast.Assign)))
+    assert ladder["bundles"]["v8"]["hints"] == hints and "hints" not in ladder["bundles"]["v8r1wf"]
+    assert "dataclasses.replace(task, hints_text=" in cells_of(nb)["run"]
+
+
+def test_hints_must_cover_every_task_of_the_bundle() -> None:
+    with pytest.raises(ValueError, match="no hint"):
+        B.build("t1", PAIRS, allow_dirty=True, hints={"v8": {"rich_3905": "h"}})

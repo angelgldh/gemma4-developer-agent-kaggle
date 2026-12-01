@@ -5,7 +5,7 @@ Validation rules mirror data/HARNESS_README.md §2 (the harness's own submission
 
 from __future__ import annotations
 
-from common.constants import EXPERIMENTS_DATASET_SLUG, REGRADED_AT_PREFIX, REPO_ROOT, SUBMISSION_DATASET_SLUG
+from common.constants import DATA_DIR, EXPERIMENTS_DATASET_SLUG, REGRADED_AT_PREFIX, REPO_ROOT, SUBMISSION_DATASET_SLUG
 
 # ---- bundle validation (package.py) ------------------------------------------------------------------------------
 ROOT_CONFIG_NAMES = ("agent.yaml", "agent.yml", "root_agent.yaml", "root_agent.yml")
@@ -128,3 +128,42 @@ LADDER_CELL_ORDER = ("install", "settings", "bundles", "setup", "vllm", "harness
 LADDER_DATASET_SOURCES = frozenset({"metric/gemma-4-developer-agent-wheelhouse"})   # no experiments dataset
 LADDER_SNAPSHOT_EVERY_SECONDS = 30
 LADDER_SKIP_FILE = "NOTES.md"                    # experiment notes stay in the repo, not in the bundle
+
+# ---- LoRA self-distillation (teacher_hints.py, build_sft_data.py, build_lora_notebook.py) --------------------------
+LORA_TARGET_BUNDLE = REPO_ROOT / "experiments" / "variants" / "v8r5c"   # v10: the setting every example is rebuilt in
+LORA_DATA_DIR = DATA_DIR / "lora"                                        # gitignored, like every output
+LORA_SFT_FILE = "sft.jsonl"
+LORA_MAX_PER_TASK = 3                                    # solved trajectories kept per task (limits task overfitting)
+LORA_RUN_ROOTS = ("runs",)                               # under DATA_DIR: Kaggle 31B runs with a regraded/ grade
+LORA_EXCLUDED_RUN_PATTERN = r"(?i)ood"                    # OOD-45 is held out: never trained on
+HINTS_SECTION_PATTERN = r"\n## Hints:\n.*?(?=\n## Task Budget)"   # harness first message (build_agent_prompt)
+BUDGET_LINE_PATTERNS = {                                 # harness budget lines -> rewritten with the target's caps
+    "max_time_minutes": r"- Time allowance: [\d.]+ minutes",
+    "max_tool_calls": r"- Tool calls allowance: \d+ calls",
+    "max_turns": r"- Max loop iterations: \d+ turns",
+}
+BUDGET_LINE_TEMPLATES = {
+    "max_time_minutes": "- Time allowance: {:.1f} minutes",
+    "max_tool_calls": "- Tool calls allowance: {} calls",
+    "max_turns": "- Max loop iterations: {} turns",
+}
+WORKSPACE_LAYOUT_HEADER = "## Workspace Layout"
+CODE_TOOLS_SECTION_HEADER = "## Code Intelligence Tools"
+CODE_TOOLS_SECTION = (   # harness text, shown when the graph tools are declared (v10 declares them)
+    "## Code Intelligence Tools\n"
+    "This repository has pre-built code graph and embedding data indexed by dotted symbol path (e.g. "
+    "`pkg.module.Class.method`). Use these tools for fast, targeted navigation:\n"
+    "- `search_similar_code(query)`: Find functions/classes with similar precomputed embeddings given a symbol name "
+    "(e.g. `pkg.module.Class.method`, `Class.method`, or `func_name`).\n"
+    "- `get_code_neighbors(node)`: Find callers and callees of a symbol node (e.g. `pkg.module.Class.method` or "
+    "`Class.method`).\n"
+    "- `get_code_subgraph(nodes)`: Get the induced call subgraph connecting a list of symbol nodes.\n\n"
+)
+TEACHER_HINT_TEMPLATE = (
+    "The fix changes these files: {files}.\n"
+    "After the fix, these tests must pass: {tests}."
+)
+TEACHER_HINT_MAX_TESTS = 8
+TEACHER_HINT_WORD_PATTERN = r"(?i)\bhints?\b"            # teacher runs: a trajectory that cites the hint is dropped
+ADDED_TEST_PATTERN = r"^\+\s*(?:async\s+)?def\s+(test_\w+)"
+SUBMIT_TOOL = "submit_patch"
