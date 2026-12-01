@@ -486,7 +486,8 @@ from text only (tool results dropped). Detected as a prompt-token drop after a t
   lines), and the before/after diff runs the cases. Same caps as v9. No skill scripts.
 - Evidence: ladder session 3 traces (cases with an expected value -> FAIL -> the fixing edit, 3 runs, all solved).
   Not run on a model as a bundle; commands unit-tested. Submitted at the user's request, tag v10, dataset version
-  "submission v10 f2d5319", submit notebook v10 (zip identical). Score: pending.
+  "submission v10 f2d5319", submit notebook v10 (zip identical). Score: **0.15**.
+- Retrospective of every variant: `experiments/reports/Retrospective of all variants.md`.
 
 ## Ladder session 3 (built 2026-11-25): bookkeeping in scripts
 Design: `experiments/reports/Session 3 implementation design.md` (§7 bundles, §5 test levels); plan approved
