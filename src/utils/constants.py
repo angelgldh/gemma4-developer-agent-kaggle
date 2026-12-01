@@ -181,11 +181,12 @@ LORA_TARGET_RE = r"\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$"
 LORA_EXCLUDE_RE = r"vision|audio|multi_modal|embed"
 LORA_GPU_MEM = {"0": "14GiB", "1": "15.5GiB", "2": "15.5GiB", "3": "15.5GiB"}   # bf16 weights ~60 GiB
 LORA_TRAIN = {   # per MODE; the template check adds 'mode' (sequence | per_turn)
-    "smoke": {"seed": 0, "max_examples": 2, "max_len": 16384, "rank": 16, "alpha": 32, "dropout": 0.0, "lr": 1e-3,
-              "epochs": 10, "accum": 1, "warmup": 0.05, "max_steps": 20, "max_minutes": 25, "turns_per_example": 2, "loss_chunk": 1024, "mlp_chunk": 2048, "quant4": True,
-              "gpu_mem": LORA_GPU_MEM, "target_re": LORA_TARGET_RE, "exclude_re": LORA_EXCLUDE_RE, "compare_examples": 2},
+    "smoke": {"seed": 0, "max_examples": 2, "max_len": 16384, "rank": 16, "alpha": 32, "dropout": 0.0, "lr": 1e-4,
+              "epochs": 2, "accum": 1, "warmup": 0.05, "max_steps": 3, "max_minutes": 25, "turns_per_example": 2,
+              "loss_chunk": 1024, "mlp_chunk": 0, "quant4": True, "offload_activations": False,
+              "gpu_mem": LORA_GPU_MEM, "target_re": LORA_TARGET_RE, "exclude_re": LORA_EXCLUDE_RE, "compare_examples": 1},
     "full": {"seed": 0, "max_examples": None, "max_len": 16384, "rank": 16, "alpha": 32, "dropout": 0.05, "lr": 1e-4,
-             "epochs": 2, "accum": 4, "warmup": 0.05, "max_steps": None, "max_minutes": 200, "turns_per_example": 4, "loss_chunk": 1024, "mlp_chunk": 2048, "quant4": True,
+             "epochs": 2, "accum": 4, "warmup": 0.05, "max_steps": None, "max_minutes": 200, "turns_per_example": 4, "loss_chunk": 1024, "mlp_chunk": 0, "quant4": True, "offload_activations": False,
              "gpu_mem": LORA_GPU_MEM, "target_re": LORA_TARGET_RE, "exclude_re": LORA_EXCLUDE_RE, "compare_examples": 3},
 }
 LORA_ADAPTER_NAME = "main_lora"

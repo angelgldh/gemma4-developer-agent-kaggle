@@ -93,6 +93,7 @@ import random
 import re
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import torch
@@ -221,10 +222,11 @@ def chunked(forward, size):
     return run
 
 
-mlps = [m for n, m in model.named_modules() if n.endswith('.mlp') and 'language_model' in n]
-for m in mlps:
-    m.forward = chunked(m.forward, cfg['mlp_chunk'])
-print(f'{len(mlps)} MLP blocks run in chunks of {cfg["mlp_chunk"]} tokens', flush=True)
+if cfg['mlp_chunk']:
+    mlps = [m for n, m in model.named_modules() if n.endswith('.mlp') and 'language_model' in n]
+    for m in mlps:
+        m.forward = chunked(m.forward, cfg['mlp_chunk'])
+    print(f'{len(mlps)} MLP blocks run in chunks of {cfg["mlp_chunk"]} tokens', flush=True)
 model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={'use_reentrant': False})
 model.enable_input_require_grads()
 model = get_peft_model(model, LoraConfig(r=cfg['rank'], lora_alpha=cfg['alpha'], lora_dropout=cfg['dropout'],
@@ -260,7 +262,8 @@ for epoch in range(math.ceil(cfg['epochs'])):
         x = torch.tensor([seq], device=device)
         nxt = torch.tensor(lab[1:])
         pos = (nxt != -100).nonzero().squeeze(1)          # positions whose next token is trained
-        with torch.autograd.graph.save_on_cpu(pin_memory=True):   # stored activations live in CPU memory
+        offload = torch.autograd.graph.save_on_cpu(pin_memory=True) if cfg['offload_activations'] else nullcontext()
+        with offload:                                    # optional: stored activations in CPU memory (slower)
             hs = inner.model(input_ids=x, attention_mask=torch.ones_like(x)).last_hidden_state[0]
         h, t = hs[pos.to(hs.device)], nxt[pos].to(head_device)
         # vocabulary scores (262k) per chunk of trained positions, recomputed in backward: they never all coexist
