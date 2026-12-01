@@ -196,8 +196,13 @@ if cfg.get('quant4'):
             if child.bias is not None:
                 q.bias = torch.nn.Parameter(child.bias.data.to('cpu'), requires_grad=False)
             setattr(mod, cname, q.to(dev))
-            del child
+            child.weight.data = torch.empty(0, device=dev)     # free the bf16 storage now (other references remain)
+            if child.bias is not None:
+                child.bias.data = torch.empty(0, device=dev)
             converted += 1
+    del name, mod, cname, child
+    import gc
+    gc.collect()
     torch.cuda.empty_cache()
     print(f'{converted} linear layers -> NF4;', [f'{torch.cuda.memory_allocated(i) / 2**30:.1f}GiB'
                                               for i in range(torch.cuda.device_count())], flush=True)
