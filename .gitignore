@@ -253,3 +253,6 @@ outputs/
 
 # Built submission archive
 submission.zip
+# LoRA adapters (weights + config) are copied in for packaging only, never committed
+submission/adapters/
+experiments/variants/*/adapters/
