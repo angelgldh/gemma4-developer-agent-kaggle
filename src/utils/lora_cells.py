@@ -161,6 +161,11 @@ empty.tie_weights()
 device_map = infer_auto_device_map(empty, dtype=torch.bfloat16, no_split_module_classes=empty._no_split_modules,
                                    max_memory={(int(k) if k.isdigit() else k): v for k, v in cfg['gpu_mem'].items()})
 del empty
+whole = {}                                   # keep every decoder layer on one device (its own params, e.g. layer_scalar)
+for k, v in device_map.items():
+    m = re.match(r'(.*\.layers\.\d+)(\.|$)', k)
+    whole.setdefault(m.group(1) if m else k, v)
+device_map = whole
 print('planned:', {str(d): sum(1 for v in device_map.values() if v == d) for d in set(device_map.values())}, flush=True)
 load = dict(quantization_config=CompressedTensorsConfig(run_compressed=False), torch_dtype=torch.bfloat16,
             attn_implementation='sdpa', device_map=device_map)
