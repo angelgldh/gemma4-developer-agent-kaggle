@@ -29,6 +29,7 @@ Usage:
     python src/utils/upload_dataset.py --yes -m "v1 retry"
     python src/utils/upload_dataset.py --src experiments/variants/v3b --dataset experiments --yes
     python src/utils/upload_dataset.py --src experiments/variants/v4c experiments/variants/v5 --dataset experiments --yes
+    python src/utils/upload_dataset.py --dataset lora --yes -m "sft v1"        # data/lora as is (LoRA training)
 """
 
 from __future__ import annotations
@@ -43,7 +44,15 @@ from pathlib import Path
 
 from common.constants import KAGGLE_OWNER, REPO_ROOT, SUBMISSION_DIR
 from common.repo_utils import git
-from utils.constants import DATASET_FOLDER, DATASET_KINDS, DATASET_LICENSE, DATASET_SUBTITLE, DEFAULT_DATASET_KIND
+from utils.constants import (
+    DATASET_FOLDER,
+    DATASET_KINDS,
+    DATASET_LICENSE,
+    DATASET_SUBTITLE,
+    DEFAULT_DATASET_KIND,
+    LORA_DATA_DIR,
+    RAW_DATASET_KINDS,
+)
 from utils.package import BundleValidator
 
 
@@ -79,6 +88,31 @@ def dataset_exists(ref: str) -> bool:
     return r.returncode == 0 and "404" not in (r.stdout + r.stderr) and "not found" not in (r.stdout + r.stderr).lower()
 
 
+def upload_raw(ref: str, kind: str, src: Path, message: str, yes: bool) -> int:
+    """Upload a data folder as is (e.g. data/lora: training examples, tool schemas, extra wheels). Private."""
+    if not src.is_dir() or not any(src.iterdir()):
+        print(f"nothing to upload in {src}")
+        return 1
+    stage = Path(tempfile.mkdtemp(prefix="kaggle_ds_"))
+    (stage / "dataset-metadata.json").write_text(json.dumps(dataset_metadata(kind), indent=2))
+    shutil.copytree(src, stage / src.name)
+    exists = dataset_exists(ref)
+    cmd = ([kaggle_cli(), "datasets", "version", "-p", str(stage), "-m", message, "-r", "tar"] if exists
+           else [kaggle_cli(), "datasets", "create", "-p", str(stage), "-r", "tar"])
+    print(f"Dataset : {ref} ({'exists, new version' if exists else 'new, PRIVATE'})")
+    for p in sorted(stage.rglob("*")):
+        if p.is_file():
+            print(f"    {p.relative_to(stage)}  {p.stat().st_size:,} bytes")
+    print(f"Command : {' '.join(cmd)}")
+    if not yes:
+        print("\nDry run. Re-run with --yes to upload.")
+        shutil.rmtree(stage)
+        return 0
+    r = subprocess.run(cmd)
+    shutil.rmtree(stage)
+    return r.returncode
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--src", nargs="+", default=[str(SUBMISSION_DIR)], help="bundle folder(s)")
@@ -90,6 +124,8 @@ def main() -> int:
     args = ap.parse_args()
 
     ref = dataset_ref(args.dataset)
+    if args.dataset in RAW_DATASET_KINDS:
+        return upload_raw(ref, args.dataset, LORA_DATA_DIR, args.message or "lora data", args.yes)
     try:
         folders = bundle_folders([Path(s).resolve() for s in args.src], args.dataset)
     except ValueError as exc:

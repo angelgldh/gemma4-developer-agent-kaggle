@@ -114,7 +114,9 @@ PLAYGROUND_BINARY_SUFFIXES = frozenset({".safetensors"})   # cannot be pasted in
 DATASET_KINDS = {  # --dataset choice -> (slug, title). Titles must be 6-50 characters.
     "submission": (SUBMISSION_DATASET_SLUG, "Gemma4 Coding Agent Dec2026"),
     "experiments": (EXPERIMENTS_DATASET_SLUG, "Gemma4 Agent Experiments"),
+    "lora": ("gemma4-lora-data", "Gemma4 LoRA Training Data"),   # data/lora as is (sft.jsonl, tools.json, wheels/)
 }
+RAW_DATASET_KINDS = frozenset({"lora"})   # uploaded from LORA_DATA_DIR without bundle validation
 DEFAULT_DATASET_KIND = "submission"
 DATASET_SUBTITLE = "Private agent configs for the Gemma 4 Developer Agent competition"
 DATASET_LICENSE = "Apache 2.0"
@@ -167,3 +169,21 @@ TEACHER_HINT_MAX_TESTS = 8
 TEACHER_HINT_WORD_PATTERN = r"(?i)\bhints?\b"            # teacher runs: a trajectory that cites the hint is dropped
 ADDED_TEST_PATTERN = r"^\+\s*(?:async\s+)?def\s+(test_\w+)"
 SUBMIT_TOOL = "submit_patch"
+
+# ---- LoRA training notebook (build_lora_notebook.py, lora_cells.py) ---------------------------------------------
+LORA_NOTEBOOK_DIR = REPO_ROOT / "kaggle_notebooks" / "lora_train"
+LORA_NOTEBOOK_FILE = "lora_train.ipynb"
+LORA_KERNEL_ID = "angelgldh/gemma4-lora-train"
+LORA_DATA_DATASET = "angelgldh/gemma4-lora-data"
+LORA_CELL_ORDER = ("install", "settings", "peft", "template_check", "script", "train", "bundle", "vllm", "compare",
+                   "save")
+LORA_TARGET_RE = r"\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$"
+LORA_EXCLUDE_RE = r"vision|audio|multi_modal|embed"
+LORA_TRAIN = {   # per MODE; the template check adds 'mode' (sequence | per_turn)
+    "smoke": {"seed": 0, "max_examples": 2, "max_len": 8192, "rank": 16, "alpha": 32, "dropout": 0.0, "lr": 1e-3,
+              "epochs": 10, "accum": 1, "warmup": 0.05, "max_steps": 20, "max_minutes": 25, "turns_per_example": 2,
+              "gpu_mem": "21GiB", "target_re": LORA_TARGET_RE, "exclude_re": LORA_EXCLUDE_RE, "compare_examples": 2},
+    "full": {"seed": 0, "max_examples": None, "max_len": 16384, "rank": 16, "alpha": 32, "dropout": 0.05, "lr": 1e-4,
+             "epochs": 2, "accum": 4, "warmup": 0.05, "max_steps": None, "max_minutes": 200, "turns_per_example": 4,
+             "gpu_mem": "21GiB", "target_re": LORA_TARGET_RE, "exclude_re": LORA_EXCLUDE_RE, "compare_examples": 3},
+}

@@ -84,3 +84,7 @@ def pytest_pyfunc_call(pyfuncitem):
         asyncio.run(pyfuncitem.obj(**{a: pyfuncitem.funcargs[a] for a in pyfuncitem._fixtureinfo.argnames}))
         return True
 '''
+
+# ---- LoRA training data: the tool schemas vLLM receives (export_tool_schemas.py) ----------------------------------
+LORA_DATA_DIR = DATA_DIR / "lora"
+LORA_TOOLS_FILE = "tools.json"
