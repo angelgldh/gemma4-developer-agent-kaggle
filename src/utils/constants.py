@@ -135,7 +135,7 @@ LADDER_SKIP_FILE = "NOTES.md"                    # experiment notes stay in the 
 LORA_TARGET_BUNDLE = REPO_ROOT / "experiments" / "variants" / "v8r5c"   # v10: the setting every example is rebuilt in
 LORA_DATA_DIR = DATA_DIR / "lora"                                        # gitignored, like every output
 LORA_SFT_FILE = "sft.jsonl"
-LORA_MAX_PER_TASK = 3                                    # solved trajectories kept per task (limits task overfitting)
+LORA_MAX_PER_TASK = 1                                    # per task (task variety: ~38 samples fit in 3 h on 4x L4)
 LORA_RUN_ROOTS = ("runs",)                               # under DATA_DIR: Kaggle 31B runs with a regraded/ grade
 LORA_EXCLUDED_RUN_PATTERN = r"(?i)ood"                    # OOD-45 is held out: never trained on
 HINTS_SECTION_PATTERN = r"\n## Hints:\n.*?(?=\n## Task Budget)"   # harness first message (build_agent_prompt)
@@ -185,8 +185,8 @@ LORA_TRAIN = {   # per MODE; the template check adds 'mode' (sequence | per_turn
               "epochs": 2, "accum": 1, "warmup": 0.05, "max_steps": 3, "max_minutes": 25, "turns_per_example": 2,
               "loss_chunk": 1024, "mlp_chunk": 0, "quant4": True, "offload_activations": False,
               "gpu_mem": LORA_GPU_MEM, "target_re": LORA_TARGET_RE, "exclude_re": LORA_EXCLUDE_RE, "compare_examples": 1},
-    "full": {"seed": 0, "max_examples": None, "max_len": 16384, "rank": 16, "alpha": 32, "dropout": 0.05, "lr": 1e-4,
-             "epochs": 2, "accum": 4, "warmup": 0.05, "max_steps": None, "max_minutes": 200, "turns_per_example": 4, "loss_chunk": 1024, "mlp_chunk": 0, "quant4": True, "offload_activations": False,
+    "full": {"seed": 0, "max_examples": None, "max_len": 16384, "rank": 16, "alpha": 32, "dropout": 0.05, "lr": 2e-4,
+             "epochs": 1, "accum": 4, "warmup": 0.1, "max_steps": None, "max_minutes": 170, "turns_per_example": 4, "loss_chunk": 1024, "mlp_chunk": 0, "quant4": True, "offload_activations": False,
              "gpu_mem": LORA_GPU_MEM, "target_re": LORA_TARGET_RE, "exclude_re": LORA_EXCLUDE_RE, "compare_examples": 3},
 }
 LORA_ADAPTER_NAME = "main_lora"

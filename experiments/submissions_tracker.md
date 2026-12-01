@@ -552,3 +552,23 @@ Design: `experiments/reports/Session 3 implementation design.md` (ยง7 bundles, ย
   - Worked: the s3r1c cases template is used (5 of 7 tasks); with an expected value it showed the bug and both such
     tasks were solved. Empty errors gone. Localization fine (gold file read first in 6-7 of 7).
   - Decision: keep s3r0; drop s3r1-s3r3 as built; no submission from session 3 (v8 score pending).
+
+## LoRA self-distillation for v10 (2026-12-01, plan approved 2026-11-30; submission pre-authorized if the bar is met)
+- Data: `build_sft_data.py` rebuilds solved 31B trajectories in the v10 setting (v10 prompt, budget lines, code tools
+  section, public hints only), cut at the first compaction or after the first successful submit; tools exported from
+  the compiled v10 bundle (`export_tool_schemas.py`). Held out: lora_heldout10. Pool: 36 examples over 21 tasks at
+  3 per task, 21 at 1 per task (the setting used, for task variety within the time budget).
+- Teacher run: v10t (= v10) with a privileged hint (gold files, added test names) on lora_teacher40, ladder notebook
+  v4, pushed 2026-12-01 02:59 UTC.
+- Smoke runs (lora_train notebook v1-v10), what each one taught:
+  - libraries, weights and template work offline: peft 0.22 (our wheel) + transformers 5.13.1 load the QAT model as
+    Gemma4ForConditionalGeneration (decompressed to bf16, ~60 GiB); the chat template keeps each turn's reasoning in
+    the history and is prefix-consistent, so one sequence per trajectory matches what vLLM sees;
+  - bf16 training does not fit 4x L4 at 14-16k tokens: device_map='auto' sizes the compressed weights (fix: plan on
+    an empty bf16 copy, whole decoder layers per GPU); logits over the 262k vocabulary (fix: chunked loss on trained
+    positions only); MLP intermediates (fix: chunked MLP); backward still needed ~7 GB per GPU;
+  - QLoRA works: projections converted to NF4 after loading (4-7 GiB per GPU), 16k-token steps train;
+  - vLLM serves the adapter (main_lora, rank 16, 490 MB) next to the base model and it changes the output: the layer
+    names map. lr 1e-3 broke the model (loss 20, garbage calls); lr 1e-4 keeps well-formed calls;
+  - speed: ~280 s per 16k-token step (naive pipeline over 4 GPUs, NF4), so the full run is time-capped (1 epoch,
+    170 min, ~38 samples).

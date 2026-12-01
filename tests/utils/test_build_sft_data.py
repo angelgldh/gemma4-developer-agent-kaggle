@@ -114,13 +114,14 @@ def test_cut_at_first_compaction_and_after_submit(world) -> None:
     assert ex["n_calls"] == 3 and ex["cut"] == "submit"
 
 
-def test_at_most_three_per_task_shortest_first(world) -> None:
-    root, _, _ = world
+def test_per_task_cap_keeps_the_shortest(world) -> None:
+    root, bundle, tasks = world
     runs = []
     for k in range(5):
         extra = [call(0.5 + i / 10, "read_file", {"filepath": "a.py"}) for i in range(k)]
         runs.append(make_run(root, f"r{k}", {"t1": trace(extra + SOLVED)}, {"t1"}))
-    out = build(world, runs)
+    assert [e["n_calls"] for e in build(world, runs)] == [3]                     # default: one per task
+    out = SftBuilder(bundle, tasks, max_per_task=3).build(runs)
     assert [e["n_calls"] for e in out] == [3, 4, 5]
 
 
