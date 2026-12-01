@@ -147,7 +147,7 @@ print(f"{len(examples)} examples -> {len(data)} samples, {sum(len(s) for s, _ in
 t0 = time.time()
 load = dict(quantization_config=CompressedTensorsConfig(run_compressed=False), torch_dtype=torch.bfloat16,
             attn_implementation='sdpa', device_map='auto',
-            max_memory={int(k): v for k, v in cfg['gpu_mem'].items()})   # last GPU keeps room for the logits
+            max_memory={(int(k) if k.isdigit() else k): v for k, v in cfg['gpu_mem'].items()})
 try:
     model = AutoModelForCausalLM.from_pretrained(cfg['model'], **load)
 except (ValueError, KeyError) as exc:          # a multimodal config may not map to a causal-LM class
@@ -155,6 +155,8 @@ except (ValueError, KeyError) as exc:          # a multimodal config may not map
     from transformers import AutoModelForImageTextToText
     model = AutoModelForImageTextToText.from_pretrained(cfg['model'], **load)
 print(f'model loaded in {time.time() - t0:.0f}s: {type(model).__name__}', flush=True)
+print('placement:', {str(d): sum(1 for v in model.hf_device_map.values() if v == d) for d in set(model.hf_device_map.values())},
+      [f'{torch.cuda.memory_allocated(i) / 2**30:.1f}GiB' for i in range(torch.cuda.device_count())], flush=True)
 names = [n for n, _ in model.named_modules() if re.search(cfg['target_re'], n) and not re.search(cfg['exclude_re'], n)]
 print(f'{len(names)} target modules, e.g. {names[:3]}', flush=True)
 model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={'use_reentrant': False})
@@ -228,7 +230,8 @@ cfg = dict(TRAIN, model=str(MODEL_PATH), tools=str(DATA_DIR / 'tools.json'), dat
            out=str(ADAPTER_DIR))
 Path('/kaggle/working/train_cfg.json').write_text(json.dumps(cfg))
 Path('/kaggle/working/train_lora.py').write_text(TRAIN_SCRIPT)
-env = dict(os.environ, PYTORCH_CUDA_ALLOC_CONF='expandable_segments:True', TOKENIZERS_PARALLELISM='false')
+env = dict(os.environ, PYTORCH_CUDA_ALLOC_CONF='expandable_segments:True', PYTORCH_ALLOC_CONF='expandable_segments:True',
+           TOKENIZERS_PARALLELISM='false')
 r = subprocess.run([sys.executable, '/kaggle/working/train_lora.py', '/kaggle/working/train_cfg.json'], env=env)
 assert r.returncode == 0, 'training failed (see the log above)'
 assert (ADAPTER_DIR / 'adapter_model.safetensors').exists()
