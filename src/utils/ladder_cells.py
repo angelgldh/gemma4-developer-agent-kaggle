@@ -85,7 +85,8 @@ for name, spec in LADDER['bundles'].items():
     (run_dir / 'debug_out' / 'patches').mkdir(parents=True, exist_ok=True)
     RUNS.append({'name': name, 'bundle': name, 'repeat': 1, 'agent_dir': d, 'dir': run_dir, 'tasks': ids, 'rows': []})
     print(f'{name}: validated, {len(ids)} tasks')
-AGENT_DIR = next(iter(AGENT_DIRS.values()))           # the vllm cell reads the declared model from here
+# the vllm cell reads the declared model and discovers LoRA adapters here: the adapter bundle if there is one
+AGENT_DIR = next((AGENT_DIRS[n] for n, s in LADDER['bundles'].items() if s.get('adapter')), next(iter(AGENT_DIRS.values())))
 ALL_IDS = list(dict.fromkeys(t for r in RUNS for t in r['tasks']))
 TASKS = [PUBLIC_TASKS[t] for t in ALL_IDS]
 no_snapshot = [t for t in ALL_IDS if not list(SNAPSHOTS_DIR.glob(f'{t}.t*'))]

@@ -186,3 +186,10 @@ def test_adapter_bundles_get_the_training_kernel_as_input_and_a_setup_step() -> 
 def test_adapter_bundles_need_the_kernel() -> None:
     with pytest.raises(ValueError, match="adapter_kernel"):
         B.build("t1", PAIRS, allow_dirty=True, adapters={"v8": "main_lora"})
+
+
+def test_the_vllm_cell_discovers_the_adapter_bundle_even_when_listed_second() -> None:
+    nb, _ = B.build("t1", PAIRS, allow_dirty=True, adapters={"v8r1wf": "main_lora"},
+                    adapter_kernel="angelgldh/gemma4-lora-train")
+    setup = cells_of(nb)["setup"]
+    assert "AGENT_DIR = next((AGENT_DIRS[n] for n, s in LADDER['bundles'].items() if s.get('adapter'))" in setup
