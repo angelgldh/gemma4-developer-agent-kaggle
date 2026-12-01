@@ -591,7 +591,9 @@ Design: `experiments/reports/Session 3 implementation design.md` (ยง7 bundles, ย
   | measure | v10 | v10lora |
   |---|---|---|
   | resolved (Docker) | 4/10 | **7/10** (wins: fastapi_5077, fastapi_14616, fastapi_14605; losses: none) |
-  | malformed calls per task | 7.5 | **0.0** |
+  | format errors per task (analyze_run's "malformed") | 7.5 | **0.0** |
+  | tasks in a format-error loop (>= 5 identical broken calls) | 3 (49, 17, 8 repeats) | **0** |
+  | malformed calls (TraceSummary count) | 0.4 | 0.0 |
   | edit_file failure rate | 0.7 | 0.1 |
   | wasted call share | 0.3 | 0.1 |
   | mean calls / s per task | 25.5 / 291 s | 25.0 / 298 s (+2.3%) |
@@ -599,9 +601,14 @@ Design: `experiments/reports/Session 3 implementation design.md` (ยง7 bundles, ย
 
   Judge (`--compare`): flow_malformed_call 2 -> 0, resolved 4 -> 7 (5 of 7 `resolved_near_cap`), fixable_by moves from
   prompt/skill to budget. budget_timeout and explore_over_exploration already appear in v10's own labels (secondary),
-  so no new failure mode. Mechanism: the adapter mostly fixes the tool-call format (Gemma's heredoc/quote splitting),
-  which is repo-independent; the fix-quality gain on 10 tasks is within noise.
-- Bar: solves >= v10 (7 vs 4) yes; malformed not higher (0.0 vs 7.5) yes; s/task <= v10 x 1.1 (298 vs 320) yes;
+  so no new failure mode.
+- Mechanism (analysis 2026-12-01): v10 falls into format-error loops (an edit_file call loses `old_string`, then the
+  same broken call is repeated up to 49 times). Base rate on v10t (= v10, 40 tasks): 10/40 tasks; here 3/10; adapter
+  0/10 (~6% chance by luck at a 25% rate). Across all graded non-OOD 31B runs, loop tasks solve 32% (11/34) vs 46%
+  (127/274) without. Two of the three wins (fastapi_14605, fastapi_5077) were v10 loop tasks; fastapi_14616 was a
+  wrong-detail fix in v10 (likely sampling noise). Expected LB effect of removing loops: ~+3 points on our bench
+  scale (25% of tasks x 14 points), smaller on the LB; the 7/10 vs 4/10 overstates it.
+- Bar: solves >= v10 (7 vs 4) yes; malformed / format errors not higher (0.0 vs 7.5) yes; s/task <= v10 x 1.1 (298 vs 320) yes;
   absolute ~255 s: not met, but v10 itself takes 291 s on these tasks and finished on the LB, so the absolute number
   (calibrated on dev24) does not transfer to this harder set; no new judge failure mode yes. Judged a pass.
 - Caveats: held-out tasks come from the same 4 public repos as the training data (hidden set: private repos); 10 tasks
