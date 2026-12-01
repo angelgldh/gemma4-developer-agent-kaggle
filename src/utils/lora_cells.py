@@ -97,6 +97,7 @@ from pathlib import Path
 
 import torch
 from peft import LoraConfig, get_peft_model
+from torch.utils.checkpoint import checkpoint
 from transformers import AutoModelForCausalLM, AutoTokenizer, CompressedTensorsConfig
 
 cfg = json.loads(Path(sys.argv[1]).read_text())
@@ -168,6 +169,19 @@ warm = max(1, int(total * cfg['warmup']))
 sched = torch.optim.lr_scheduler.LambdaLR(
     opt, lambda s: (s + 1) / warm if s < warm else 0.5 * (1 + math.cos(math.pi * (s - warm) / max(1, total - warm))))
 device = next(model.parameters()).device
+inner = model.get_base_model()                       # Gemma4ForConditionalGeneration: .model (hidden states), .lm_head
+head_device = inner.lm_head.weight.device
+cap = getattr(inner.config.get_text_config(), 'final_logit_softcapping', None)
+print(f'lm_head on {head_device}, final logit softcap {cap}', flush=True)
+
+
+def chunk_loss(hc, tc):
+    lg = inner.lm_head(hc).float()
+    if cap:
+        lg = torch.tanh(lg / cap) * cap
+    return torch.nn.functional.cross_entropy(lg, tc, reduction='sum')
+
+
 model.train()
 step, t0, done = 0, time.time(), False
 for epoch in range(math.ceil(cfg['epochs'])):
@@ -178,18 +192,21 @@ for epoch in range(math.ceil(cfg['epochs'])):
         x = torch.tensor([seq], device=device)
         nxt = torch.tensor(lab[1:])
         pos = (nxt != -100).nonzero().squeeze(1)          # positions whose next token is trained
-        # logits only where they are needed: the full vocabulary (262k) over every position does not fit
-        logits = model(input_ids=x, attention_mask=torch.ones_like(x), logits_to_keep=pos.to(device)).logits[0]
-        loss = torch.nn.functional.cross_entropy(logits.float(), nxt[pos].to(logits.device)) / cfg['accum']
-        loss.backward()
-        del logits
+        with torch.autograd.graph.save_on_cpu(pin_memory=True):   # stored activations live in CPU memory
+            hs = inner.model(input_ids=x, attention_mask=torch.ones_like(x)).last_hidden_state[0]
+        h, t = hs[pos.to(hs.device)], nxt[pos].to(head_device)
+        # vocabulary scores (262k) per chunk of trained positions, recomputed in backward: they never all coexist
+        loss = sum(checkpoint(chunk_loss, h[i:i + cfg['loss_chunk']].to(head_device), t[i:i + cfg['loss_chunk']],
+                              use_reentrant=False) for i in range(0, len(t), cfg['loss_chunk'])) / len(t)
+        (loss / cfg['accum']).backward()
+        del hs, h
         if (k + 1) % cfg['accum'] == 0 or k == len(order) - 1:
             torch.nn.utils.clip_grad_norm_(params, 1.0)
             opt.step()
             sched.step()
             opt.zero_grad(set_to_none=True)
             step += 1
-            print(f'epoch {epoch} step {step}/{total} loss {loss.item() * cfg["accum"]:.4f} '
+            print(f'epoch {epoch} step {step}/{total} loss {loss.item():.4f} '
                   f'lr {sched.get_last_lr()[0]:.2e} len {len(seq)} t {time.time() - t0:.0f}s', flush=True)
         if step >= total or (time.time() - t0) / 60 > cfg['max_minutes'] or (cfg.get('max_steps') and step >= cfg['max_steps']):
             done = True
