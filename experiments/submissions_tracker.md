@@ -25,7 +25,7 @@ Reading scores: the public leaderboard has ~60 tasks and is noisy (identical sub
 | v4 | 2026-11-16 | 17e223c | 31B | = variant v4a: 60-call cap, five-step routine prompt, 4 step skills + 3 helper scripts, graph tools | 31B dev24 run in progress (debug_run v6); E4B smoke: rich_3905 resolved 2/2 | **timed out** (no score) | error: over 12 h (ref 58437153) |
 | v5 | 2026-11-20 | 3fe8678 | 31B | = variant v4c: v4b fitted to time (thinking 2048, 40 calls, 6 min, no graph tools) | 31B dev24 time check NOT run before submitting (user's call); 31B dev24 11/24 (run afterwards) | 0.12 | scored (ref 58619959; ~13 h from submit to score, incl. queue) |
 | v6 | 2026-11-21 | (this commit) | 31B | = variant v6: SequentialAgent analyst (repro + locate + P2P baseline) -> 2 parallel fixers (SEARCH/REPLACE) -> selector (candidates.py pick, always submits); 6 min / 40 calls | never run on 31B; E4B spike only (rich_3905 unresolved, 610 s of 720) | **timed out** (no score) | error: over 12 h (ref 58688352; user's call: v6 as is) |
-| v11 | 2026-12-01 | 6e40a4d | 31B | v10 + self-distilled LoRA main_lora (rank 16, 23 trajectories) | lora_heldout10 31B: 7/10 vs v10 4/10 | pending | submitted (ref 59202936) |
+| v11 | 2026-12-01 | 6e40a4d | 31B | v10 + self-distilled LoRA main_lora (rank 16, 23 trajectories) | lora_heldout10 31B: 7/10 vs v10 4/10 | 0.13 (private 0.10) | scored (ref 59202936) |
 
 ---
 
@@ -618,4 +618,10 @@ Design: `experiments/reports/Session 3 implementation design.md` (ยง7 bundles, ย
 - `submission/` = the evaluated bundle exactly (v10lora + `adapter: main_lora` + adapter from lora_train v12; sha256
   of adapter_model.safetensors ee837bd8...). Adapter files gitignored (`submission/adapters/`). Commit 6e40a4d, tag v11,
   dataset version "submission v11 6e40a4d (v10 + LoRA)", submit notebook v11, Kaggle zip identical to the local one
-  (430 MB). Score: pending.
+  (430 MB). Score: **public 0.13, private 0.10** (v10: 0.15 / 0.10). Scored in ~2 h, no timeout.
+- Verdict: the held-out gain (7/10 vs 4/10) did not transfer. 0.13 vs 0.15 is about one task on the public split, within
+  noise, but there is no sign of the expected +3 points. Likely: the held-out tasks shared the training repos, and
+  removing format loops is worth less than a solve on hidden repos where the remaining failures are fix quality.
+  User's call (2026-12-01): no further LoRA run.
+- Scores now shown with private column (2026-12-02): v8 0.15/0.15, v9 0.15/0.15, v10 0.15/0.10, v11 0.13/0.10,
+  v5 0.12/0.15, v2 0.15/0.12, v3 0.13/0.08, v1 0.13/0.12.
