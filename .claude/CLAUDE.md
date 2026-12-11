@@ -21,7 +21,7 @@ Host: Google DeepMind. Repo is private. License for my code: Apache 2.0.
 - `.claude/competition-notes.md`: condensed overview, evaluation, tools, rules.
 - `data/HARNESS_README.md`: the authoritative harness guide (about 56 KB). Read only the sections you need.
 - `data/sample_submission/`: baseline ADK submission to start from.
-- `notebooks/01_eda.ipynb`: EDA of the public tasks; findings, debug set and task field reference are summarised in `.claude/competition-notes.md` and `README.md`.
+- `notebooks/01_eda.ipynb`: EDA of the public tasks; findings, debug set and task field reference are summarised in `.claude/competition-notes.md` and `USAGE.md`.
 - `data/tasks.jsonl`: the 129 public dev tasks. `data/snapshots/`, `data/graphs/`, `data/embeddings/` back the tools.
 
 ## Repo layout
@@ -39,7 +39,8 @@ Host: Google DeepMind. Repo is private. License for my code: Apache 2.0.
 ## Where does X go (one job per file)
 | Content | File |
 |---|---|
-| How to use the repo (commands, setup) | `README.md` |
+| Project overview (approach, results, lessons) | `README.md` |
+| How to use the repo (commands, setup) | `USAGE.md` |
 | Rules and pointers | `.claude/CLAUDE.md` (this file) |
 | Facts about the competition, harness, forum | `.claude/competition-notes.md` |
 | Local harness design, decisions, status | `experiments/local_eval_harness.md` |
@@ -59,7 +60,7 @@ Host: Google DeepMind. Repo is private. License for my code: Apache 2.0.
 - **One shared setup.** Harness setup only through `local_eval.session.HarnessSession`; anything used by two scripts lives in a module, never copied. One entry script per job; extend an existing script before adding one.
 - **Harness patches only in `src/local_eval/sandbox_patches.py`**, numbered and explained, with their symbols listed in `PATCHED_SYMBOLS`.
 - **Outputs only under `data/`**; every run writes `run_info.json` (via `RunRecorder`).
-- **Every script** has a usage docstring and a README line.
+- **Every script** has a usage docstring and a `USAGE.md` line.
 - **Experiments**: one change per variant in `experiments/variants/<name>/` (+ `NOTES.md`: parent, change, hypothesis, target metric); tracker entry + git tag `exp/<name>`; only the winner is copied to `submission/` and tagged `vN`. Held-out sources (OOD-45) are never used to tune.
 - **Every run analysis includes the LLM judge.** After a run (local, or Kaggle once re-graded with `grade_patches.py`): `analyze_run.py` (behaviour metrics) **and** `llm_judge/judge_traces.py <run>` (failure modes), then `judge_traces.py --compare <baseline> <run>` next to `analyze_run.py --compare`. Report failure-mode deltas and `fixable_by` together with the solve rate. Judge OOD-45 runs for reporting only.
 - **Before every commit and every long run:** `bash src/check.sh` (ruff, tests in both venvs, bundle validation, harness self-check). The pre-commit hook (`.githooks/`, enabled with `git config core.hooksPath .githooks`) blocks `data/`, weights/archives and secrets.
@@ -73,7 +74,7 @@ Host: Google DeepMind. Repo is private. License for my code: Apache 2.0.
 ## Hard rules
 - Never commit `data/`, model weights, adapters, or credentials. Do not redistribute competition data.
 - Never set `ANTHROPIC_API_KEY` in the environment (Claude Code would bill API rates instead of my subscription).
-- No private sharing of competition code outside my team. Public sharing only on Kaggle forum/notebooks. Keep the GitHub repo private until after the deadline unless I decide otherwise.
+- During the competition: no private sharing of code outside the team; public sharing only on Kaggle. The competition ended 2026-12-02; the GitHub repo is public under Apache 2.0. Competition data still never goes in it.
 - The scoring environment is offline and uses only the Gemma model plus harness tools. Do not design anything that needs internet or external APIs at inference time.
 - Agent gotchas from the harness: do not modify `pytest.ini` or `conftest.py` in `/workspace`; edits to test files are stripped; put scratch scripts in `/tmp`; call `submit_patch()` last.
 
